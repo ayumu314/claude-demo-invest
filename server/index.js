@@ -15,7 +15,9 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 // --- 安全対策 ---
 // ① Host ヘッダーの確認：ブラウザ経由で他のサイトから localhost を偽装されるのを防ぐ（DNS リバインディング対策）
-const ALLOWED_HOSTS = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`]);
+//    スマホから Tailscale などで開くときは、その URL のホスト名を EXTRA_HOSTS に足す（カンマ区切り）
+const EXTRA_HOSTS = (process.env.EXTRA_HOSTS ?? '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean);
+const ALLOWED_HOSTS = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`, ...EXTRA_HOSTS]);
 app.use((req, res, next) => {
   if (!ALLOWED_HOSTS.has(req.headers.host)) return res.status(403).json({ error: 'forbidden host' });
   next();

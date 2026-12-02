@@ -109,6 +109,20 @@ DATA_DIR=./tmp npm start # 別のDBで試す（本番データを汚さない）
 CLAUDE_MODEL=sonnet npm start  # 使うモデルを指定
 ```
 
+## スマホから開く（Tailscale）
+
+自分のスマホだけから開きたいときは [Tailscale](https://tailscale.com/) を使います。
+
+1. Mac とスマホに Tailscale を入れて、同じアカウントでログイン
+2. Mac で `tailscale serve --bg 3000` を実行し、表示された `https://〇〇.ts.net` を控える
+3. プロジェクト直下に `.env` を作り、そのホスト名を許可する（`.env` は git に入りません）
+   ```
+   EXTRA_HOSTS=〇〇.ts.net
+   ```
+4. `npm start` して、スマホのブラウザで `https://〇〇.ts.net` を開く
+
+サーバーは `127.0.0.1` でだけ待ち受けたままなので、同じ Wi-Fi の他人からは開けません。
+
 ## バックアップ
 
 - 毎日の判断が成功するたびに、自動で `data/backups/app-日付-時刻.db` にバックアップを取ります（最新30個を保存）
