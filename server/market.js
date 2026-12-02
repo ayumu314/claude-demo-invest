@@ -70,6 +70,28 @@ export async function fetchIntraday(symbol) {
   return { date, prevClose, bars };
 }
 
+/**
+ * 指定した日・時刻の「寄付（その時間帯の最初の値段）」を5分足から取る。
+ * 例: (7203.T, 2026-12-03, '09:00') → 12/3 の前場の始値
+ * @returns {Promise<number|null>} まだデータがなければ null
+ */
+export async function fetchOpenPrice(symbol, date, time) {
+  const start = new Date(`${date}T${time}:00+09:00`);
+  if (start > new Date()) return null; // まだその時刻になっていない
+  let res;
+  try {
+    res = await withRetry(() => yf.chart(symbol, { period1: new Date(`${date}T00:00:00+09:00`), period2: new Date(start.getTime() + 864e5), interval: '5m' }));
+  } catch (e) {
+    if (/doesn't exist/i.test(e.message)) return null; // その日のデータがまだない
+    throw e;
+  }
+  const bar = res.quotes
+    .filter((b) => b.open != null)
+    .map((b) => ({ t: jst(new Date(b.date)), open: b.open }))
+    .find((b) => b.t.date === date && b.t.time.slice(0, 5) >= time);
+  return bar ? round(bar.open, 1) : null;
+}
+
 /** 5分足の要約（始値・高値・安値・終値と時刻、30分ごとの値） */
 export function summarizeIntraday({ date, prevClose, bars }) {
   if (!bars.length) return null;
@@ -137,6 +159,7 @@ export async function fetchMarketSnapshot() {
       dayLow: round(n225?.regularMarketDayLow),
       marketState: n225?.marketState,
       lastTradeDate: n225?.regularMarketTime ? jst(new Date(n225.regularMarketTime)).date : null,
+      updatedAt: n225?.regularMarketTime ? new Date(n225.regularMarketTime).toISOString() : null, // 鮮度チェック用
       history,
       intraday: intraday ? summarizeIntraday(intraday) : null,
     },

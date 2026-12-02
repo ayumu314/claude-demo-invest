@@ -23,6 +23,7 @@ export function executeOrders(account, orders, prices, names = {}) {
 
   for (const o of sorted) {
     const base = {
+      id: o.id, // 予約注文を約定させるときに、どの行かを覚えておく
       ticker: o.ticker,
       name: names[o.ticker] ?? o.ticker,
       side: o.side,

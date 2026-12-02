@@ -88,6 +88,17 @@ db.exec(`
   );
 `);
 
+// あとから追加した列（すでにある DB にも、足りなければ追加する）
+function addColumn(table, column, type) {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+  if (!cols.includes(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+}
+addColumn('trades', 'fill_date', 'TEXT');   // 約定予定日（予約注文）
+addColumn('trades', 'fill_time', 'TEXT');   // 約定予定時刻 '09:00' / '12:30'
+addColumn('trades', 'filled_at', 'TEXT');   // 実際に約定した日時（ISO）
+addColumn('reports', 'market_date', 'TEXT'); // 判断に使った株価データの日付（休場日は直近の取引日）
+// status に 'pending'（約定待ち）が加わった
+
 export function getSetting(key, fallback = null) {
   const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key);
   return row ? JSON.parse(row.value) : fallback;

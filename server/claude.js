@@ -94,6 +94,12 @@ export function buildPrompt(vars) {
  * @param {string} prompt
  * @param {(msg:string)=>void} onProgress  検索などの途中経過を通知
  */
+// 実行中の claude プロセス（サーバーを止めるときに一緒に止める）
+const running = new Set();
+export function killRunningClaude() {
+  for (const c of running) c.kill('SIGTERM');
+}
+
 // 一時的な通信エラー・混雑など、待ってやり直せば直りそうなエラー
 const TRANSIENT = /ECONNRESET|ETIMEDOUT|ECONNREFUSED|EAI_AGAIN|socket hang up|Connection (dropped|error)|overloaded|529|50[234]|rate.?limit|timed? ?out/i;
 const MAX_ATTEMPTS = 3;
@@ -143,6 +149,7 @@ function runClaudeOnce(prompt, onProgress, model) {
     let child;
     try {
       child = spawn('claude', args, { stdio: ['pipe', 'pipe', 'pipe'] });
+      running.add(child);
     } catch (e) {
       return reject(new Error(`claude コマンドを起動できませんでした: ${e.message}`));
     }
@@ -191,6 +198,7 @@ function runClaudeOnce(prompt, onProgress, model) {
     });
 
     child.on('close', (code) => {
+      running.delete(child);
       clearTimeout(timer);
       if (finalEvent?.structured_output) return resolve(finalEvent.structured_output);
       // 念のため: result が JSON 文字列で返ってきた場合

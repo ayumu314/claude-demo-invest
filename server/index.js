@@ -8,9 +8,29 @@ import { job, startRun, checkCanRun, loadForecasts } from './runner.js';
 import { evaluateForecasts, forecastStats } from './forecast.js';
 import { WORLD } from './nikkei225.js';
 import { jst } from './time.js';
+import { settlePending, getPendingOrders } from './orders.js';
+import { killRunningClaude } from './claude.js';
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+// --- 安全対策 ---
+// ① Host ヘッダーの確認：ブラウザ経由で他のサイトから localhost を偽装されるのを防ぐ（DNS リバインディング対策）
+const ALLOWED_HOSTS = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`]);
+app.use((req, res, next) => {
+  if (!ALLOWED_HOSTS.has(req.headers.host)) return res.status(403).json({ error: 'forbidden host' });
+  next();
+});
+// ② 書き込み系（POST）は、このアプリの画面からのリクエストだけ受け付ける（CSRF 対策）
+//    - Origin が付いていたら自分自身であること
+//    - 独自ヘッダー X-Requested-By が必須（他のサイトのフォームや単純なリクエストでは付けられない）
+app.use((req, res, next) => {
+  if (req.method !== 'POST') return next();
+  const origin = req.headers.origin;
+  if (origin && !ALLOWED_HOSTS.has(origin.replace(/^https?:\/\//, ''))) return res.status(403).json({ error: 'forbidden origin' });
+  if (req.headers['x-requested-by'] !== 'claude-demo-invest') return res.status(403).json({ error: 'missing header' });
+  next();
+});
+
 app.use(express.json());
 app.use(express.static(fileURLToPath(new URL('../public/', import.meta.url))));
 
@@ -41,6 +61,8 @@ const parseReport =(r) => r && {
 // ポートフォリオの現在の状態（保有銘柄は最新価格で評価）
 app.get('/api/state', async (req, res, next) => {
   try {
+    // 約定時刻を過ぎた「約定待ち」の注文があれば、ここで約定させる（実行中は runner に任せる）
+    if (!job.running) await settlePending().catch((e) => console.error('約定処理に失敗:', e.message));
     const holdings = getHoldings();
     const symbols = ['^N225', ...WORLD.map((w) => w.symbol), ...holdings.map((h) => h.ticker)];
     // 価格が取れなくても画面は表示する（前回取れた価格を使い、それもなければ取得単価で評価）
@@ -72,6 +94,7 @@ app.get('/api/state', async (req, res, next) => {
       }).filter(Boolean),
       snapshots: db.prepare('SELECT * FROM snapshots ORDER BY date').all(),
       canRun: checkCanRun(),
+      pendingOrders: getPendingOrders(),
       job,
       priceError,
     });
@@ -108,7 +131,7 @@ app.get('/api/intraday', async (req, res, next) => {
       nikkei: { prevClose: nikkei.prevClose, bars: nikkei.bars, summary: summarizeIntraday(nikkei) },
       portfolio: holdings.length ? intradayValue(getCash(), holdings, series) : null,
       // 今日売買していたら「今の保有株を1日中持っていたら」の仮の動きになる
-      tradedToday: !!db.prepare("SELECT 1 FROM trades WHERE date = ? AND status = 'filled'").get(nikkei.date),
+      tradedToday: !!db.prepare("SELECT 1 FROM trades WHERE status = 'filled' AND COALESCE(substr(filled_at, 1, 10), date) = ?").get(nikkei.date),
     });
   } catch (e) { next(e); }
 });
@@ -156,6 +179,11 @@ app.use((err, req, res, _next) => {
 });
 
 // 自分の Mac からだけアクセスできるようにする（同じ Wi-Fi の他人が実行ボタンの API を叩けないように）
+// Ctrl+C などでサーバーを止めるときは、裏で動いている Claude も止める（置き去りにしない）
+for (const sig of ['SIGINT', 'SIGTERM']) {
+  process.on(sig, () => { killRunningClaude(); process.exit(0); });
+}
+
 const HOST = process.env.HOST || '127.0.0.1';
 app.listen(PORT, HOST, () => {
   console.log(`🚀 Claude デモ投資アプリ: http://localhost:${PORT}`);

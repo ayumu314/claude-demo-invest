@@ -10,7 +10,9 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const prose = (s) => esc(s).split(/\n{1,}/).filter(Boolean).map((p) => `<p>${p.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')}</p>`).join('');
 const safeUrl = (u) => (/^https?:\/\//.test(u || '') ? esc(u) : null);
 
-async function api(path, opts) {
+async function api(path, opts = {}) {
+  // POST にはこのアプリからのリクエストだという目印を付ける（サーバー側の CSRF 対策で必須）
+  if (opts.method === 'POST') opts.headers = { ...opts.headers, 'X-Requested-By': 'claude-demo-invest' };
   const res = await fetch(path, opts);
   const body = await res.json().catch(() => ({}));
   if (!res.ok && res.status !== 409) throw new Error(body.error || res.statusText);
@@ -247,6 +249,12 @@ function renderWorld(s) {
     <span class="${signCls(w.changePct)}">${arrow(w.changePct)} ${pct(w.changePct)}</span></div>`).join('');
 }
 
+function renderPending(list) {
+  $('#pending').innerHTML = list.length
+    ? `<h3>⏳ 約定待ちの注文</h3><p class="note">取引時間外に出した注文は、次の取引時間の寄付（最初の値段）で約定します</p>${tradesTable(list)}`
+    : '';
+}
+
 function renderHoldings(s) {
   if (!s.rows.length) { $('#holdings').innerHTML = '<p class="empty">いまは株を持っていません（全額現金）</p>'; return; }
   $('#holdings').innerHTML = `<div class="table-wrap"><table>
@@ -270,7 +278,7 @@ function reportHTML(r) {
   <div class="panel">
     <div class="report-head">
       <h2 style="margin:0">${esc(r.date)} のレポート</h2>
-      <span class="badge">${r.mode === 'trade' ? '売買日' : '休場日・振り返り'}</span>
+      <span class="badge">${r.mode === 'trade' ? '売買日' : `休場日・振り返り${r.market_date ? `（${esc(r.market_date)} のデータ）` : ''}`}</span>
       ${r.outlook ? `<span class="badge ${outlookCls}">相場観: ${esc(r.outlook)}</span>` : ''}
     </div>
     ${r.strategy ? `<p class="note">運用方針: ${esc(r.strategy)}</p>` : ''}
@@ -303,12 +311,12 @@ function reportHTML(r) {
 function tradesTable(trades, showDate = true) {
   return `<div class="table-wrap"><table>
     <thead><tr>${showDate ? '<th>日付</th>' : ''}<th>売買</th><th>銘柄</th><th class="num">株数</th><th class="num">価格</th><th class="num">金額</th><th>理由</th></tr></thead>
-    <tbody>${trades.map((t) => `<tr class="${t.status === 'rejected' ? 'rejected' : ''}">
+    <tbody>${trades.map((t) => `<tr class="${t.status === 'rejected' ? 'rejected' : t.status === 'pending' ? 'pending' : ''}">
       ${showDate ? `<td>${esc(t.date)}</td>` : ''}
-      <td class="${t.side === 'buy' ? 'trade-buy' : 'trade-sell'}">${t.side === 'buy' ? '買い' : '売り'}${t.status === 'rejected' ? '<br><small>却下</small>' : ''}</td>
+      <td class="${t.side === 'buy' ? 'trade-buy' : 'trade-sell'}">${t.side === 'buy' ? '買い' : '売り'}${t.status === 'rejected' ? '<br><small>却下</small>' : t.status === 'pending' ? '<br><small>約定待ち</small>' : ''}</td>
       <td>${esc(t.name)}<br><small>${esc(t.ticker)}</small></td>
       <td class="num">${t.shares}</td>
-      <td class="num">${t.price?.toLocaleString() ?? '-'}</td>
+      <td class="num">${t.status === 'pending' ? `<small>${esc(t.fill_date?.slice(5))} ${esc(t.fill_time)}<br>の始値で</small>` : t.price?.toLocaleString() ?? '-'}${t.filled_at && t.filled_at.slice(0, 10) !== t.date ? `<br><small>${esc(t.filled_at.slice(5))} 約定</small>` : ''}</td>
       <td class="num">${yen(t.amount)}${t.realized_pnl != null ? `<br><small class="${signCls(t.realized_pnl)}">損益 ${yen(t.realized_pnl)}</small>` : ''}</td>
       <td>${esc(t.reason)}${t.reject_reason ? `<br><small class="down">却下理由: ${esc(t.reject_reason)}</small>` : ''}</td>
     </tr>`).join('')}</tbody></table></div>`;
@@ -330,16 +338,31 @@ function renderRunState(s) {
 }
 
 $('#runBtn').addEventListener('click', async () => {
+  // 押し間違い防止（1日1回しか押せないので）
+  if (!confirm('今日の判断を Claude にしてもらいますか？\n（1日1回だけ・数分かかります）')) return;
   $('#runBtn').disabled = true;
-  const r = await api('/api/run', { method: 'POST' });
-  if (!r.ok) { alert(r.reason); $('#runBtn').disabled = false; return; }
+  try {
+    const r = await api('/api/run', { method: 'POST' });
+    if (!r.ok) { alert(r.reason ?? r.error); $('#runBtn').disabled = false; return; }
+  } catch (e) {
+    // 送信中に通信が切れても、サーバー側では始まっているかもしれないので、状態を確認しに行く
+    console.error(e);
+  }
   startPolling();
 });
 
 function startPolling() {
   if (polling) return;
   polling = setInterval(async () => {
-    const j = await api('/api/job');
+    let j;
+    try {
+      j = await api('/api/job');
+    } catch {
+      // サーバーと通信できない間は、つながるまで確認し続ける
+      $('#progress').hidden = false;
+      $('#progressStage').textContent = '⚠️ サーバーと通信できません。再接続を試みています…（サーバーが止まっている場合は npm start で起動してください）';
+      return;
+    }
     renderRunState({ job: j, canRun: { ok: false } });
     if (!j.running) {
       clearInterval(polling);
@@ -360,6 +383,7 @@ async function loadHome() {
     renderPerf(s);
     renderWorld(s);
     renderHoldings(s);
+    renderPending(s.pendingOrders ?? []);
     $('#latestReport').innerHTML = reportHTML(latest);
     renderRunState(s);
     if (s.job?.running) startPolling();

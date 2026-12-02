@@ -149,3 +149,4 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-sp
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; font-size: .8rem; }
 .chips span { background: var(--chip); border-radius: 8px; padding: 3px 8px; font-variant-numeric: tabular-nums; }
 @media (max-width: 720px) { .intra-grid { grid-template-columns: 1fr; } }
+.pending { background: var(--warn-bg); }
