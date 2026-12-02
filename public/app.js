@@ -38,8 +38,8 @@ function replaceChart(canvas, previous, config) {
   try {
     previous?.destroy();
     if (typeof Chart !== 'function') throw new Error('Chart.js を読み込めませんでした');
-    Chart.defaults.color = css('--text-2');
-    Chart.defaults.borderColor = css('--border');
+    Chart.defaults.color = css('--ink-2');
+    Chart.defaults.borderColor = css('--rule');
     Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
     canvas.parentElement.hidden = false;
     return new Chart(canvas, config);
@@ -68,19 +68,137 @@ function lineOpts(yFormat) {
   };
 }
 
-function renderCards(s) {
-  const pnl = s.total - s.initialCash;
-  const vsBench = s.total - s.benchmark;
-  const benchPct = ((s.benchmark - s.initialCash) / s.initialCash) * 100;
-  $('#cards').innerHTML = `
-    <div class="card"><div class="label">総資産</div><div class="value">${yen(s.total)}</div>
-      <div class="delta ${signCls(pnl)}">${arrow(pnl)} ${yen(pnl)}（${pct(s.returnPct)}）</div></div>
-    <div class="card"><div class="label">日経平均を買っていたら</div><div class="value">${yen(s.benchmark)}</div>
-      <div class="delta ${signCls(benchPct)}">${arrow(benchPct)} ${pct(benchPct)}</div></div>
-    <div class="card"><div class="label">日経平均との差</div><div class="value ${signCls(vsBench)}">${vsBench >= 0 ? '+' : ''}${yen(vsBench)}</div>
-      <div class="delta">${vsBench > 0 ? 'Claude が勝ってる！' : vsBench < 0 ? '日経平均に負けてる…' : '互角'}</div></div>
-    <div class="card"><div class="label">現金 ／ 株</div><div class="value" style="font-size:1.2rem">${yen(s.cash)}<br>${yen(s.holdingsValue)}</div>
-      <div class="delta">開始日 ${s.startDate ?? '未開始'}</div></div>`;
+const jpDate = (d) => (d ? `${+d.slice(5, 7)}月${+d.slice(8, 10)}日` : '');
+const signed = (n) => `${n > 0 ? '+' : n < 0 ? '−' : '±'}${Math.abs(Math.round(n)).toLocaleString()}円`;
+
+// ---------- 一番上：総資産とミニグラフ ----------
+let sparkChart;
+function renderHero(s) {
+  const init = s.initialCash;
+  $('#heroTotal').innerHTML = `${Math.round(s.total).toLocaleString()}<small>円</small>`;
+  const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Tokyo' });
+  const prev = s.snapshots.filter((x) => x.date < today).at(-1)?.total ?? (s.startDate ? init : null);
+  const pill = (label, d, base) => `<span class="pill ${signCls(d)}"><span>${label}</span><b>${signed(d)}（${pct((d / base) * 100)}）</b></span>`;
+  $('#heroChange').innerHTML = !s.startDate
+    ? '<span class="pill"><span>まだ運用前です。右上のボタンで始まります</span></span>'
+    : pill('スタートから', s.total - init, init) + (prev != null ? pill('前日比', s.total - prev, prev) : '');
+
+  const pts = [init, ...s.snapshots.map((x) => x.total)];
+  if (s.snapshots.at(-1)?.date !== today && s.startDate) pts.push(s.total);
+  const up = pts.at(-1) >= init;
+  sparkChart = replaceChart($('#sparkChart'), sparkChart, {
+    type: 'line',
+    data: {
+      labels: pts.map((_, i) => i),
+      datasets: [
+        { data: pts, borderColor: up ? '#7ef0ad' : '#ffa3a3', borderWidth: 2.5, pointRadius: 0, tension: 0.3, fill: { target: { value: init } }, backgroundColor: up ? 'rgba(126,240,173,.15)' : 'rgba(255,163,163,.15)' },
+        { data: pts.map(() => init), borderColor: 'rgba(255,255,255,.35)', borderDash: [3, 3], borderWidth: 1, pointRadius: 0 },
+      ],
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: false,
+      plugins: { legend: { display: false }, tooltip: { enabled: false } },
+      scales: { x: { display: false }, y: { display: false, grace: '10%' } },
+    },
+  });
+}
+
+// ---------- 主役：Claude vs 日経平均 ----------
+function renderMatch(s) {
+  const init = s.initialCash;
+  if (!s.startDate) {
+    $('#matchStory').innerHTML = `Claude はまだ投資を始めていません。右上のボタンを押すと、<span class="num">${yen(init)}</span>での運用がスタートします。`;
+    $('#race').hidden = true;
+    $('#matchNote').textContent = '';
+    return;
+  }
+  const vs = s.total - s.benchmark;
+  const days = s.snapshots.length;
+  const lead = vs > 0
+    ? `日経平均をただ買っておくより <b class="mark num">${yen(vs)}</b> 多く、いまは <b class="up">Claude の勝ち</b>。`
+    : vs < 0
+      ? `でも日経平均をただ買っておくだけの方が <b class="mark num">${yen(-vs)}</b> 多く、いまは <b class="down">Claude の負け</b>。`
+      : 'いまは日経平均とまったくの互角。';
+  $('#matchStory').innerHTML = `${jpDate(s.startDate)}に始めて${days}日目。Claude の10万円は <b class="num">${yen(s.total)}</b> になりました。${lead}`;
+
+  const rows = [
+    { name: 'Claude', sub: '自分で考えて売買', value: s.total, color: 'var(--claude)' },
+    { name: '日経平均', sub: '初日に買って放置', value: s.benchmark, color: 'var(--nikkei)' },
+  ].map((r) => ({ ...r, pct: ((r.value - init) / init) * 100 }));
+  // 左右に同じ幅をとって、10万円のスタートラインを真ん中に置く
+  const scale = Math.max(1, ...rows.map((r) => Math.abs(r.pct))) * 1.15;
+  const w = (p) => `${(Math.abs(p) / scale) * 50}%`;
+  $('#race').hidden = false;
+  $('#race').innerHTML = rows.map((r) => `
+    <div class="race-row">
+      <div class="race-name">${r.name}<small>${r.sub}</small></div>
+      <div class="race-track" aria-hidden="true">
+        <div class="race-bar ${r.pct < 0 ? 'neg' : ''}" style="background:${r.color};width:${w(r.pct)};${r.pct < 0 ? `right:50%` : 'left:50%'}"></div>
+      </div>
+      <div class="race-val">${yen(r.value)}<small class="${signCls(r.pct)}">${signed(r.value - init)}（${pct(r.pct)}）</small></div>
+    </div>`).join('') + `
+    <div class="race-axis" aria-hidden="true"><span></span><span><b>− 減った</b><b>スタート 10万円</b><b>増えた ＋</b></span><span></span></div>`;
+  $('#matchNote').innerHTML = 'なぜ日経平均と比べるの？　日経平均を買って何もしないのが、一番かんたんな投資だからです。プロでもこれに勝ち続けるのは難しいので、Claude の実力を測る「ものさし」にしています。';
+}
+
+// ---------- 今日の判断 ----------
+const OUTLOOKS = ['弱気', '中立', '強気'];
+const OUTLOOK_TIP = { 弱気: 'これから下がりそうだと考えている', 中立: '上か下か、まだはっきりしないと考えている', 強気: 'これから上がりそうだと考えている' };
+
+function renderDecision(r) {
+  if (!r) {
+    $('#decision').innerHTML = '<p class="empty">まだ判断がありません。右上の「今日の判断をしてもらう」を押すと、Claude の初日が始まります。</p>';
+    return;
+  }
+  const trades = (r.trades ?? []).filter((t) => t.status !== 'rejected');
+  const sideLabel = (t) => (t.side === 'buy' ? '買い' : '売り');
+  const main = trades.length
+    ? `${trades.length}件の注文を出しました`
+    : r.mode === 'trade' ? '売買はせず、様子を見ることにしました' : '今日は休場日。これまでの振り返りをしました';
+  const list = trades.length ? `<ul class="order-list">${trades.map((t) => `
+    <li><span class="side ${t.status === 'pending' ? 'wait' : t.side}">${sideLabel(t)}${t.status === 'pending' ? '（予約）' : ''}</span>
+      <b>${esc(t.name)}</b><span class="num">${t.shares}株</span>
+      ${t.status === 'pending' ? `<small class="note" style="margin:0">${esc(jpDate(t.fill_date))} ${esc(t.fill_time)} の最初の値段で売買します</small>` : `<span class="num">${yen(t.amount)}</span>`}
+    </li>`).join('')}</ul>` : '';
+  const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Tokyo' });
+  $('#decision').innerHTML = `
+    <div class="verdict">
+      <div>
+        <div class="verdict-date">${r.date === today ? '今日' : jpDate(r.date)}（${esc(jpDate(r.date))}）の判断</div>
+        <p class="verdict-main">${main}</p>
+      </div>
+      ${r.outlook ? `<div>
+        <div class="meter-label"><span class="t" tabindex="0" data-tip="相場がこれから上がりそうか下がりそうか、という Claude の見立て。">相場の見立て</span></div>
+        <div class="meter" title="${esc(OUTLOOK_TIP[r.outlook] ?? '')}">${OUTLOOKS.map((o) => `<span class="${o === r.outlook ? 'on' : ''}">${o}</span>`).join('')}</div>
+      </div>` : ''}
+    </div>
+    ${list}
+    ${r.strategy ? `<p class="why"><b>理由と方針：</b>${esc(r.strategy)}</p>` : ''}
+    <a class="read-more" href="#latestReport">Claude のくわしい解説を読む</a>`;
+}
+
+// ---------- お財布 ----------
+const WALLET_COLORS = ['--claude', '--ma25', '--nikkei', '--down', '--up'];
+
+function renderWallet(s) {
+  const total = s.total || 1;
+  const parts = [
+    ...s.rows.map((r, i) => ({ name: r.name, ticker: r.ticker, value: r.value, pnl: r.pnl, pnlPct: r.pnlPct, color: `var(${WALLET_COLORS[i % WALLET_COLORS.length]})` })),
+    { name: '現金', value: s.cash, color: 'var(--cash)' },
+  ];
+  const share = (v) => (v / total) * 100;
+  const cashPct = share(s.cash);
+  $('#walletLead').innerHTML = s.rows.length
+    ? `総資産 <b class="num">${yen(s.total)}</b> のうち、<b>${(100 - cashPct).toFixed(0)}%</b> を株に、<b>${cashPct.toFixed(0)}%</b> を現金で持っています。`
+    : 'いまは全部<b>現金</b>で持っています（株は買っていません）。';
+  $('#walletBar').innerHTML = parts.filter((p) => p.value > 0)
+    .map((p) => `<div style="flex:${p.value};background:${p.color}" title="${esc(p.name)} ${share(p.value).toFixed(1)}%"></div>`).join('');
+  $('#walletLegend').innerHTML = parts.map((p) => `
+    <li><i style="background:${p.color}"></i>
+      <span>${esc(p.name)}${p.ticker ? ` <small>${esc(p.ticker)}${/^13\d\d\.T$/.test(p.ticker) ? '・<span class="t" tabindex="0" data-tip="日経平均と同じ動きをするように作られた商品。これを買うと、225社をまとめて少しずつ買ったのと同じ効果があります。">ETF</span>' : ''}</small>` : ''}</span>
+      <span class="r"><b>${yen(p.value)}</b> <small>${share(p.value).toFixed(0)}%</small>
+        ${p.pnl != null ? `<br><small class="${signCls(p.pnl)}"><span class="t" tabindex="0" data-tip="買った値段と今の値段の差。売るまでは確定しないので「含み」と言います。">含み損益</span> ${signed(p.pnl)}</small>` : ''}</span>
+    </li>`).join('');
 }
 
 function renderPerf(s) {
@@ -93,8 +211,8 @@ function renderPerf(s) {
   const data = {
     labels,
     datasets: [
-      { label: 'Claude', data: [s.initialCash, ...snaps.map((x) => x.total)], borderColor: css('--accent'), backgroundColor: css('--accent') },
-      { label: '日経平均', data: [s.initialCash, ...snaps.map((x) => x.benchmark)], borderColor: css('--accent-2'), backgroundColor: css('--accent-2') },
+      { label: 'Claude', data: [s.initialCash, ...snaps.map((x) => x.total)], borderColor: css('--claude'), backgroundColor: css('--claude') },
+      { label: '日経平均', data: [s.initialCash, ...snaps.map((x) => x.benchmark)], borderColor: css('--nikkei'), backgroundColor: css('--nikkei') },
     ],
   };
   const opts = lineOpts(yen);
@@ -110,9 +228,9 @@ async function renderNikkei() {
     data: {
       labels: hist.map((h) => h.date.slice(5)),
       datasets: [
-        { label: '終値', data: hist.map((h) => h.close), borderColor: css('--accent'), backgroundColor: css('--accent') },
-        { label: '5日移動平均', data: hist.map((h) => h.ma5), borderColor: css('--accent-2'), backgroundColor: css('--accent-2'), borderWidth: 1.5 },
-        { label: '25日移動平均', data: hist.map((h) => h.ma25), borderColor: css('--accent-3'), backgroundColor: css('--accent-3'), borderWidth: 1.5 },
+        { label: '終値', data: hist.map((h) => h.close), borderColor: css('--nikkei'), backgroundColor: css('--nikkei') },
+        { label: '5日移動平均', data: hist.map((h) => h.ma5), borderColor: css('--ink-2'), backgroundColor: css('--ink-2'), borderWidth: 1.5 },
+        { label: '25日移動平均', data: hist.map((h) => h.ma25), borderColor: css('--ma25'), backgroundColor: css('--ma25'), borderWidth: 1.5 },
       ],
     },
     options: lineOpts(fmt),
@@ -134,7 +252,7 @@ function intradayChart(canvas, previous, prev, bars, label, color, fmt) {
       labels: bars.map((b) => b.time),
       datasets: [
         { label, data: bars.map((b) => b.v), borderColor: color, backgroundColor: color },
-        { label: '前日の終値', data: bars.map(() => prev), borderColor: css('--text-2'), borderWidth: 1, borderDash: [4, 4], pointRadius: 0, pointHoverRadius: 0 },
+        { label: '前日の終値', data: bars.map(() => prev), borderColor: css('--ink-2'), borderWidth: 1, borderDash: [4, 4], pointRadius: 0, pointHoverRadius: 0 },
       ],
     },
     options: opts,
@@ -149,18 +267,23 @@ function diffText(v, prev, fmt) {
 async function renderIntraday() {
   const d = await api('/api/intraday');
   const fmt = (v) => Math.round(v).toLocaleString();
-  $('#intraTitle').textContent = `今日の値動き（5分ごと）${d.date ? `・${d.date}` : ''}`;
+  const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Tokyo' });
+  $('#intraTitle').textContent = !d.date || d.date === today ? '今日の日経平均' : `${jpDate(d.date)}の日経平均`;
 
   const n = d.nikkei;
   if (n.bars.length) {
     const s = n.summary;
+    const ch = s.last.close - n.prevClose;
+    const swing = s.high.close - s.low.close;
+    $('#intraLead').innerHTML = `前の日より <b class="${signCls(ch)} num">${signed(ch).replace('円', '')}円（${pct((ch / n.prevClose) * 100)}）</b>${d.date === today && new Date().toLocaleTimeString('sv-SE', { timeZone: 'Asia/Tokyo' }) < '15:30' ? '（いま取引中）' : 'で終わりました'}。いちばん高いときと安いときの差は <b class="num">${fmt(swing)}円</b> でした。`;
     $('#intraNikkeiStats').innerHTML = `
       <span>始値 ${fmt(s.open.close)}（${s.open.time}）</span>
       <span>高値 ${fmt(s.high.close)}（${s.high.time}）</span>
       <span>安値 ${fmt(s.low.close)}（${s.low.time}）</span>
       <span>現在/終値 ${fmt(s.last.close)} ${diffText(s.last.close, n.prevClose, fmt)}</span>`;
-    intraNikkeiChart = intradayChart($('#intraNikkei'), intraNikkeiChart, n.prevClose, n.bars.map((b) => ({ time: b.time, v: b.close })), '日経平均', css('--accent-2'), fmt);
+    intraNikkeiChart = intradayChart($('#intraNikkei'), intraNikkeiChart, n.prevClose, n.bars.map((b) => ({ time: b.time, v: b.close })), '日経平均', css('--nikkei'), fmt);
   } else {
+    $('#intraLead').textContent = '';
     $('#intraNikkeiStats').innerHTML = '<span>データがまだありません</span>';
     $('#intraNikkei').parentElement.hidden = true;
   }
@@ -169,7 +292,7 @@ async function renderIntraday() {
   if (p?.bars.length) {
     const last = p.bars.at(-1).total;
     $('#intraPfStats').innerHTML = `<span>前日 ${yen(p.prevTotal)}</span><span>現在 ${yen(last)} ${diffText(last, p.prevTotal, fmt)}</span>`;
-    intraPfChart = intradayChart($('#intraPf'), intraPfChart, p.prevTotal, p.bars.map((b) => ({ time: b.time, v: b.total })), 'Claude の総資産', css('--accent'), yen);
+    intraPfChart = intradayChart($('#intraPf'), intraPfChart, p.prevTotal, p.bars.map((b) => ({ time: b.time, v: b.total })), 'Claude の総資産', css('--claude'), yen);
     $('#intraPfNote').textContent = d.tradedToday
       ? 'この日に売買しているので、「今の持ち株をこの日ずっと持っていたら」の動きです'
       : '';
@@ -215,12 +338,19 @@ async function renderForecast() {
       </tr>`).join('')}</tbody>
     </table></div>`;
 
-  if (empty) { $('#fcLatest').innerHTML = ''; fcChart?.destroy(); fcChart = null; return; }
+  if (empty) { $('#fcLatest').innerHTML = ''; $('#fcLatestHead').innerHTML = ''; fcChart?.destroy(); fcChart = null; return; }
 
   const latest = forecasts.at(-1);
+  const last = latest.points.at(-1);
+  const d1 = stats.byHorizon.find((x) => x.offset === 1);
+  $('#fcLatestHead').innerHTML = `
+    <div class="fc-head">
+      <b>${esc(jpDate(latest.made_on))}の予測：「${esc(latest.direction)}」</b>
+      <span>${esc(jpDate(last.date))}には <b class="num">${fmtN(last.predicted)}円</b> くらい（${fmtN(last.low)}〜${fmtN(last.high)}円）</span>
+    </div>
+    <p class="note">${d1?.count ? `これまでの成績：次の日の上がる・下がるを <b>${d1.count}回中 ${Math.round((d1.directionHitRate * d1.count) / 100)}回</b> 当てました（${d1.directionHitRate.toFixed(0)}%）。` : 'まだ答え合わせできた予測はありません。実際の終値が出ると、ここに成績が出ます。'}</p>`;
   $('#fcLatest').innerHTML = `
-    <h3>🔮 最新の予測（${esc(latest.made_on)}・基準 ${fmtN(latest.base_price)}円）
-      <span class="badge ${latest.direction === '上昇' ? 'bull' : latest.direction === '下落' ? 'bear' : ''}">${esc(latest.direction)}</span></h3>
+    <h3>予測の理由</h3>
     <div class="prose">${prose(latest.reason)}</div>
     ${forecastDaysTable(latest.points)}`;
 
@@ -230,12 +360,13 @@ async function renderForecast() {
     .filter((d) => d >= (shown[0]?.date ?? latest.made_on)).sort();
   const at = (pairs) => { const m = new Map(pairs); return labels.map((d) => m.get(d) ?? null); };
 
-  const accent2 = css('--accent-2');
+  // 日経平均（実際）はオレンジ、Claude の予測は青で統一
+  const accent2 = css('--claude');
   const datasets = [
-    { label: '実際の終値', data: at(history.map((h) => [h.date, h.close])), borderColor: css('--accent'), backgroundColor: css('--accent') },
+    { label: '実際の終値', data: at(history.map((h) => [h.date, h.close])), borderColor: css('--nikkei'), backgroundColor: css('--nikkei') },
     {
       label: '過去の予測（翌営業日）', data: at(past.map((f) => [f.points[0].date, f.points[0].predicted])),
-      borderColor: css('--accent-3'), backgroundColor: css('--accent-3'), showLine: false, pointRadius: 4, pointHoverRadius: 6,
+      borderColor: accent2, backgroundColor: css('--sheet'), borderWidth: 2, showLine: false, pointRadius: 4, pointHoverRadius: 6,
     },
     {
       label: `最新の予測（${latest.made_on}）`, data: at([[latest.made_on, latest.base_price], ...latest.points.map((p) => [p.date, p.predicted])]),
@@ -256,15 +387,33 @@ async function renderForecast() {
   fcChart = replaceChart($('#fcChart'), fcChart, { type: 'line', data: { labels, datasets }, options: opts });
 }
 
+// 各指標が「何なのか」「日経平均にどう効くのか」をひとことで
+const WORLD_NOTES = {
+  日経平均株価: '日本の代表的な225社の株価の平均。',
+  '日経平均先物（CME・円建て）': '夜もアメリカで取引されている日経平均。明日の朝の始まり方のヒントになります。',
+  ドル円: '1ドルが何円か。数字が上がる（円安）と輸出企業の株が上がりやすい。',
+  NYダウ: 'アメリカの代表的な30社。前の晩に上がると、日本株も上がりやすい。',
+  'S&P500': 'アメリカの大企業500社。アメリカ株全体の調子。',
+  ナスダック総合: 'アメリカのハイテク企業が多い指数。',
+  'フィラデルフィア半導体株指数(SOX)': 'アメリカの半導体株。東京エレクトロンなど日本の半導体株がつられて動きやすい。',
+  'VIX（恐怖指数）': '投資家の不安の大きさ。20が目安で、30を超えると相場が荒れやすい。',
+  米10年国債利回り: 'アメリカの長期金利。急に上がるとハイテク株が売られやすい。',
+  WTI原油先物: '原油の値段。上がると物の値段が上がり、景気の心配につながることも。',
+};
+
 function renderWorld(s) {
   $('#world').innerHTML = s.world.map((w) => `
-    <div>${esc(w.name)}<b>${w.price?.toLocaleString(undefined, { maximumFractionDigits: 2 })}</b>
-    <span class="${signCls(w.changePct)}">${arrow(w.changePct)} ${pct(w.changePct)}</span></div>`).join('');
+    <div>
+      <div class="w-name">${esc(w.name)}</div>
+      <div class="w-val"><b>${w.price?.toLocaleString(undefined, { maximumFractionDigits: 2 }) ?? '-'}</b>
+        <span class="${signCls(w.changePct)}">${arrow(w.changePct)} ${pct(w.changePct)}</span></div>
+      ${WORLD_NOTES[w.name] ? `<small>${esc(WORLD_NOTES[w.name])}</small>` : ''}
+    </div>`).join('');
 }
 
 function renderPending(list) {
   $('#pending').innerHTML = list.length
-    ? `<h3>⏳ 約定待ちの注文</h3><p class="note">取引時間外に出した注文は、次の取引時間の寄付（最初の値段）で約定します</p>${tradesTable(list)}`
+    ? `<h3>予約中の注文</h3><p class="note">取引時間外に出した注文は、次の取引時間の最初の値段（<span class="t" tabindex="0" data-tip="その日（または前場・後場）の最初についた値段のこと。">寄付</span>）で売買されます。</p>${tradesTable(list)}`
     : '';
 }
 
@@ -284,41 +433,44 @@ function renderHoldings(s) {
 
 // ---------- レポート表示（ホームと過去レポートで共通） ----------
 function reportHTML(r) {
-  if (!r) return '<div class="panel"><p class="empty">まだレポートがありません。右上のボタンを押して、Claude の初日の運用を始めよう！</p></div>';
+  if (!r) return '<div class="report"><p class="empty">まだレポートがありません。右上のボタンを押して、Claude の初日の運用を始めよう！</p></div>';
   const outlookCls = r.outlook === '強気' ? 'bull' : r.outlook === '弱気' ? 'bear' : '';
   const trades = r.trades ?? [];
+  // Claude が判断するまでの順番（見る → 調べる → 決める → 予測する）に並べる
+  let n = 0;
+  const step = (title) => `<h3><span class="step">${++n}</span>${title}</h3>`;
   return `
-  <div class="panel">
+  <article class="report">
     <div class="report-head">
-      <h2 style="margin:0">${esc(r.date)} のレポート</h2>
-      <span class="badge">${r.mode === 'trade' ? '売買日' : `休場日・振り返り${r.market_date ? `（${esc(r.market_date)} のデータ）` : ''}`}</span>
-      ${r.outlook ? `<span class="badge ${outlookCls}">相場観: ${esc(r.outlook)}</span>` : ''}
+      <h2 style="margin:0">${esc(jpDate(r.date))}の Claude のレポート</h2>
+      <span class="badge">${r.mode === 'trade' ? '売買した日' : `休場日の振り返り${r.market_date ? `（${esc(jpDate(r.market_date))}のデータ）` : ''}`}</span>
+      ${r.outlook ? `<span class="badge ${outlookCls}">見立て: ${esc(r.outlook)}</span>` : ''}
     </div>
-    ${r.strategy ? `<p class="note">運用方針: ${esc(r.strategy)}</p>` : ''}
+    <p class="note">Claude が「市場を見る → ニュースを調べる → 考えて決める → 予測する」の順で考えた記録です。</p>
+    ${r.strategy ? `<p class="why"><b>運用方針：</b>${esc(r.strategy)}</p>` : ''}
 
-    <h3>📊 今日の市場</h3>
-    <div class="prose">${prose(r.market_summary)}</div>
+    <section>${step('市場を見る：今日の日経平均はどうだった？')}
+      <div class="prose">${prose(r.market_summary)}</div></section>
 
-    ${r.news?.length ? `<h3>📰 今日のニュース</h3>${r.news.map((n) => `
-      <div class="news-item"><b>${safeUrl(n.url) ? `<a href="${safeUrl(n.url)}" target="_blank" rel="noopener">${esc(n.title)}</a>` : esc(n.title)}</b>
-      <div class="impact">${esc(n.impact)}</div></div>`).join('')}` : ''}
+    ${r.news?.length ? `<section>${step('ニュースを調べる：何が起きた？')}${r.news.map((x) => `
+      <div class="news-item"><b>${safeUrl(x.url) ? `<a href="${safeUrl(x.url)}" target="_blank" rel="noopener">${esc(x.title)}</a>` : esc(x.title)}</b>
+      <div class="impact">${esc(x.impact)}</div></div>`).join('')}</section>` : ''}
 
-    <h3>🧠 Claude の判断と解説</h3>
-    <div class="thinking">${prose(r.thinking)}</div>
+    <section>${step('考えて決める：Claude の判断と理由')}
+      <div class="thinking prose">${prose(r.thinking)}</div>
+      <h3 style="margin-top:18px">この日の売買</h3>
+      ${trades.length ? tradesTable(trades, false) : '<p class="note">売買なし（様子見）</p>'}</section>
 
-    <h3>💹 今日の売買</h3>
-    ${trades.length ? tradesTable(trades, false) : '<p class="note">今日は売買なし</p>'}
-
-    ${r.forecast ? `<h3>🔮 日経平均の予測（次の5取引日）：${esc(r.forecast.direction)}</h3>
+    ${r.forecast ? `<section>${step(`予測する：この先5日の日経平均は「${esc(r.forecast.direction)}」`)}
       <div class="prose">${prose(r.forecast.reason)}</div>
-      ${forecastDaysTable(r.forecast.points)}` : ''}
+      ${forecastDaysTable(r.forecast.points)}</section>` : ''}
 
-    ${r.lessons?.length ? `<h3>📚 今日の用語</h3>${r.lessons.map((l) => `<div class="lesson"><b>${esc(l.term)}</b>${esc(l.explanation)}</div>`).join('')}` : ''}
+    ${r.lessons?.length ? `<section><h3>今日おぼえる言葉</h3>${r.lessons.map((l) => `<div class="lesson"><b>${esc(l.term)}</b>${esc(l.explanation)}</div>`).join('')}</section>` : ''}
 
-    ${r.chart_tip ? `<h3>👀 nikkei225jp.com で今日見るポイント</h3><div class="tip prose">${prose(r.chart_tip)}</div>` : ''}
+    ${r.chart_tip ? `<section><h3>nikkei225jp.com で見てみよう</h3><div class="tip prose">${prose(r.chart_tip)}</div></section>` : ''}
 
-    ${r.next_watch ? `<h3>🔭 次に注目すること</h3><div class="prose">${prose(r.next_watch)}</div>` : ''}
-  </div>`;
+    ${r.next_watch ? `<section><h3>次の取引日に注目すること</h3><div class="prose">${prose(r.next_watch)}</div></section>` : ''}
+  </article>`;
 }
 
 function tradesTable(trades, showDate = true) {
@@ -392,7 +544,10 @@ async function loadHome() {
     const [s, latest] = await Promise.all([api('/api/state'), api('/api/reports/latest')]);
     $('#priceWarn').hidden = !s.priceError;
     $('#priceWarn').textContent = s.priceError ? `⚠️ ${s.priceError}` : '';
-    renderCards(s);
+    renderHero(s);
+    renderMatch(s);
+    renderDecision(latest);
+    renderWallet(s);
     renderWorld(s);
     renderHoldings(s);
     renderPending(s.pendingOrders ?? []);
@@ -404,7 +559,7 @@ async function loadHome() {
     renderForecast().catch(console.error);
     renderIntraday().catch(console.error);
   } catch (e) {
-    $('#cards').innerHTML = `<div class="panel">データ取得エラー: ${esc(e.message)}</div>`;
+    $('#matchStory').textContent = `データを読み込めませんでした（${e.message}）。サーバーが動いているか確認して、ページを再読み込みしてください。`;
   }
 }
 

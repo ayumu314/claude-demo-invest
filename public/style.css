@@ -1,152 +1,361 @@
+/* Claude デモ投資 — 証券アプリ風
+   上に紺色の帯（総資産）、下に白いカード。スマホでは画面下にタブバー。 */
 :root {
   color-scheme: light;
-  --bg: #f6f7f9;
-  --surface: #ffffff;
-  --text: #191919;
-  --text-2: #666666;
-  --border: #e3e5e8;
-  --accent: #257de0;
-  --accent-2: #f47230;
-  --accent-3: #00b894;
-  --up: #008a17;
-  --down: #d93a3b;
-  --warn-bg: #fff6e0;
-  --chip: #eef2f7;
+  --bg: #eef1f6;
+  --card: #ffffff;
+  --band: #0f2d63;        /* 上の帯 */
+  --band-2: #1c4596;
+  --on-band: #ffffff;
+  --on-band-2: #b9c8e6;
+  --ink: #142033;
+  --ink-2: #627089;
+  --rule: #e2e7ef;
+  --soft: #f3f6fa;
+  --claude: #2f6bd8;      /* Claude の線・棒 */
+  --nikkei: #ec8a1e;      /* 日経平均の線・棒 */
+  --ma25: #0e9f8a;
+  --sheet: #ffffff;
+  --marker: #ffe066;
+  --up: #0f8a47;
+  --down: #d33a3a;
+  --warn: #fff4d4;
+  --cash: #c3ccd9;
+  --radius: 16px;
+  --sans: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic", system-ui, sans-serif;
+  --num: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", "Hiragino Sans", sans-serif;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --bg: #111213;
-    --surface: #191919;
-    --text: #efefef;
-    --text-2: #9c9c9c;
-    --border: #2c2e31;
-    --accent: #338ced;
-    --accent-2: #e76624;
-    --accent-3: #00a888;
-    --up: #2fbf45;
-    --down: #eb6263;
-    --warn-bg: #2e2717;
-    --chip: #24272b;
+    --bg: #0e1420;
+    --card: #182132;
+    --band: #0b1d40;
+    --band-2: #15336e;
+    --on-band-2: #93a6cc;
+    --ink: #e8edf5;
+    --ink-2: #94a1b8;
+    --rule: #263247;
+    --soft: #1f2a3e;
+    --claude: #6fa4ff;
+    --nikkei: #ffa552;
+    --ma25: #3fcfb6;
+    --sheet: #182132;
+    --marker: #c9a92a;
+    --up: #45d184;
+    --down: #ff6f6f;
+    --warn: #3a3420;
+    --cash: #4a5870;
   }
 }
 
 * { box-sizing: border-box; }
-body {
-  margin: 0;
-  background: var(--bg);
-  color: var(--text);
-  font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif;
-  line-height: 1.7;
-}
-a { color: var(--accent); }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--sans); line-height: 1.75; -webkit-font-smoothing: antialiased; }
+a { color: var(--claude); }
+:focus-visible { outline: 3px solid var(--claude); outline-offset: 2px; border-radius: 6px; }
+h1, h2, h3 { line-height: 1.4; }
+.num, td.num, .race-val, .wallet-legend b { font-family: var(--num); font-variant-numeric: tabular-nums; }
 
-.top {
-  display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between;
-  max-width: 1100px; margin: 0 auto; padding: 24px 16px 8px;
+/* ---------- 上の帯 ---------- */
+.appbar { background: linear-gradient(180deg, var(--band), var(--band-2)); color: var(--on-band); padding-bottom: 56px; }
+.appbar-inner {
+  display: flex; flex-wrap: wrap; gap: 14px 24px; align-items: center; justify-content: space-between;
+  max-width: 1040px; margin: 0 auto; padding: 18px 20px 0;
 }
-.top h1 { margin: 0; font-size: 1.5rem; }
-.sub { margin: 0; color: var(--text-2); font-size: .9rem; }
+.brand { display: flex; gap: 12px; align-items: center; }
+.logo {
+  width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center; flex: none;
+  background: var(--on-band); color: var(--band); font: 800 1.2rem/1 var(--num);
+}
+.brand h1 { margin: 0; font-size: 1.1rem; }
+.sub { margin: 0; color: var(--on-band-2); font-size: .8rem; line-height: 1.5; }
 .run-box { text-align: right; }
 .run-btn {
-  background: var(--accent); color: #fff; border: 0; border-radius: 10px;
-  padding: 12px 22px; font-size: 1rem; font-weight: 700; cursor: pointer;
+  background: #fff; color: var(--band); border: 0; border-radius: 999px;
+  padding: 11px 22px; font: 700 .95rem var(--sans); cursor: pointer;
 }
-.run-btn:disabled { opacity: .45; cursor: not-allowed; }
-.hint { margin: 4px 0 0; font-size: .8rem; color: var(--text-2); max-width: 340px; }
+.run-btn:hover:not(:disabled) { background: #e8efff; }
+.run-btn:disabled { background: rgb(255 255 255 / .18); color: var(--on-band-2); cursor: not-allowed; }
+.hint { margin: 4px 0 0; font-size: .76rem; color: var(--on-band-2); }
+
+.hero {
+  max-width: 1040px; margin: 0 auto; padding: 22px 20px 0;
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 340px); gap: 12px 32px; align-items: end;
+}
+.hero p { margin: 0; }
+.hero-label { color: var(--on-band-2); font-size: .85rem; }
+.hero-value { font-size: clamp(2.4rem, 7vw, 3.4rem); font-weight: 700; letter-spacing: -.02em; line-height: 1.15; }
+.hero-value small { font-size: .45em; font-weight: 600; margin-left: 4px; }
+.hero-change { display: flex; flex-wrap: wrap; gap: 6px 10px; margin-top: 8px !important; font-size: .9rem; }
+.pill { display: inline-flex; gap: 6px; align-items: baseline; padding: 2px 12px; border-radius: 999px; background: rgb(255 255 255 / .12); }
+.pill b { font-family: var(--num); font-variant-numeric: tabular-nums; }
+.pill.up b { color: #7ef0ad; }
+.pill.down b { color: #ffa3a3; }
+.pill span { color: var(--on-band-2); font-size: .8rem; }
+.hero-spark { position: relative; height: 90px; }
+
+/* ---------- タブ ---------- */
+.tabs {
+  max-width: 1000px; margin: -40px auto 16px; padding: 5px; display: flex; gap: 4px;
+  background: var(--card); border-radius: 14px; box-shadow: 0 8px 24px rgb(15 45 99 / .12);
+  position: relative; z-index: 2; overflow-x: auto;
+}
+.tabs button {
+  flex: 1; display: flex; gap: 6px; align-items: center; justify-content: center;
+  background: transparent; border: 0; border-radius: 10px; color: var(--ink-2);
+  padding: 9px 12px; font: 600 .88rem var(--sans); cursor: pointer; white-space: nowrap;
+}
+.tabs svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.tabs button.active { background: var(--soft); color: var(--claude); }
 
 .progress {
-  max-width: 1100px; margin: 8px auto; padding: 14px 16px; display: flex; gap: 14px;
-  background: var(--warn-bg); border-radius: 12px;
+  max-width: 1000px; margin: 0 auto 16px; padding: 14px 18px; display: flex; gap: 14px;
+  background: var(--warn); border-radius: var(--radius); position: relative; z-index: 3;
 }
-.progress ul { margin: 6px 0 0; padding-left: 18px; font-size: .85rem; color: var(--text-2); max-height: 160px; overflow: auto; }
+.progress ul { margin: 6px 0 0; padding-left: 18px; font-size: .85rem; color: var(--ink-2); max-height: 160px; overflow: auto; }
 .progress[hidden] { display: none; }
 .spinner {
   width: 22px; height: 22px; flex: none; margin-top: 3px; border-radius: 50%;
-  border: 3px solid var(--border); border-top-color: var(--accent); animation: spin 1s linear infinite;
+  border: 3px solid var(--rule); border-top-color: var(--claude); animation: spin 1s linear infinite;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-.tabs { max-width: 1100px; margin: 8px auto 0; padding: 0 16px; display: flex; gap: 4px; overflow-x: auto; }
-.tabs button {
-  background: none; border: 0; border-bottom: 2px solid transparent; color: var(--text-2);
-  padding: 10px 14px; font-size: .95rem; cursor: pointer; white-space: nowrap;
-}
-.tabs button.active { color: var(--text); border-bottom-color: var(--accent); font-weight: 700; }
-
-main { max-width: 1100px; margin: 0 auto; padding: 16px; min-width: 0; }
-.tab, .panel, .report-layout > * { min-width: 0; }
+main { max-width: 1040px; margin: 0 auto; padding: 0 20px 24px; min-width: 0; }
+.tab, .card, .report-layout > * { min-width: 0; }
 .tab { display: none; }
 .tab.active { display: block; }
 
-.panel { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px; margin-bottom: 16px; }
-.panel h2 { margin: 0 0 6px; font-size: 1.1rem; }
-.panel h3 { font-size: 1rem; margin: 18px 0 4px; }
-.note { margin: 0 0 10px; color: var(--text-2); font-size: .82rem; }
-.empty { color: var(--text-2); text-align: center; padding: 20px 0; }
-.chart-box { position: relative; height: 280px; }
-
-.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr)); gap: 12px; margin-bottom: 16px; }
-.card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px; }
-.card .label { font-size: .8rem; color: var(--text-2); }
-.card .value { font-size: 1.6rem; font-weight: 700; font-variant-numeric: tabular-nums; }
-.card .delta { font-size: .85rem; font-variant-numeric: tabular-nums; }
+/* ---------- カード ---------- */
+.card, .report { background: var(--card); border-radius: var(--radius); padding: 22px 24px; margin: 0 0 14px; }
+.card h2, .report h2 { margin: 0 0 6px; font-size: 1.08rem; }
+.card h3 { font-size: .95rem; margin: 18px 0 6px; }
+.lead { margin: 0 0 14px; font-size: 1rem; }
+.note { margin: 0 0 10px; color: var(--ink-2); font-size: .82rem; }
+.empty { color: var(--ink-2); text-align: center; padding: 24px 0; }
+.warn { background: var(--warn); border-radius: 12px; padding: 10px 14px; font-size: .88rem; margin: 0 0 14px; }
+.chart-box { position: relative; height: 270px; }
+.chart-box.short { height: 200px; }
 .up { color: var(--up); }
 .down { color: var(--down); }
+.mark { background: linear-gradient(transparent 60%, color-mix(in srgb, var(--marker) 70%, transparent) 60%); padding: 0 2px; }
 
-.world { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr)); gap: 8px; }
-.world div { background: var(--chip); border-radius: 10px; padding: 8px 12px; font-size: .85rem; }
-.world b { display: block; font-size: 1rem; font-variant-numeric: tabular-nums; }
+/* 用語の説明（点線の言葉） */
+.t { border-bottom: 1.5px dotted currentColor; cursor: help; position: relative; }
+.t:hover::after, .t:focus::after {
+  content: attr(data-tip); position: absolute; left: 0; top: calc(100% + 6px); z-index: 20;
+  width: max-content; max-width: min(280px, 80vw); padding: 10px 12px; border-radius: 10px;
+  background: var(--ink); color: var(--card); font: 400 .82rem/1.6 var(--sans); letter-spacing: 0;
+  white-space: normal; text-align: left; box-shadow: 0 6px 20px rgb(0 0 0 / .2);
+}
+.r .t:hover::after, .r .t:focus::after { left: auto; right: 0; }
 
-table { width: 100%; border-collapse: collapse; font-size: .88rem; }
-th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--border); vertical-align: top; }
-th { color: var(--text-2); font-weight: 600; font-size: .8rem; }
-td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* はじめての人へ */
+.intro { padding: 16px 24px; }
+.intro summary { font-weight: 700; cursor: pointer; }
+.intro[open] summary { margin-bottom: 12px; }
+.steps { list-style: none; counter-reset: s; margin: 0 0 8px; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 10px; }
+.steps li { counter-increment: s; background: var(--soft); border-radius: 12px; padding: 14px 16px 14px 52px; position: relative; }
+.steps li::before {
+  content: counter(s); position: absolute; left: 14px; top: 13px; width: 28px; height: 28px; border-radius: 50%;
+  background: var(--claude); color: #fff; font: 700 .9rem/28px var(--num); text-align: center;
+}
+.steps b { display: block; }
+.steps span { font-size: .85rem; color: var(--ink-2); }
+
+/* ---------- Claude vs 日経平均 ---------- */
+.match-story { font-size: 1.02rem; margin: 2px 0 16px; max-width: 46em; }
+.race { display: grid; gap: 12px; }
+.race-row { display: grid; grid-template-columns: 7.5em 1fr 9em; align-items: center; gap: 14px; }
+.race-name { font-weight: 700; }
+.race-name small { display: block; font-weight: 400; color: var(--ink-2); font-size: .74rem; line-height: 1.4; }
+.race-track { position: relative; height: 28px; background: var(--soft); border-radius: 8px; }
+.race-track::before { content: ""; position: absolute; left: 50%; top: -4px; bottom: -4px; border-left: 2px solid var(--ink-2); opacity: .35; }
+.race-bar { position: absolute; top: 4px; height: 20px; border-radius: 5px; transform-origin: left center; }
+.race-bar.neg { transform-origin: right center; }
+.race-val { text-align: right; font-size: 1.1rem; font-weight: 700; line-height: 1.3; }
+.race-val small { display: block; font-size: .78rem; font-weight: 500; }
+.race-axis { display: grid; grid-template-columns: 7.5em 1fr 9em; gap: 14px; font-size: .72rem; color: var(--ink-2); }
+.race-axis span { display: flex; justify-content: space-between; }
+.race-axis b { font-weight: 400; }
+#matchNote { margin: 14px 0 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .race-bar { animation: grow .9s cubic-bezier(.2, .8, .2, 1) both; }
+  .race-row:nth-child(2) .race-bar { animation-delay: .15s; }
+}
+@keyframes grow { from { transform: scaleX(0); } }
+
+/* ---------- 今日の判断 ---------- */
+.verdict { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 24px; align-items: start; }
+.verdict-main { font-size: 1.35rem; font-weight: 700; margin: 2px 0 10px; line-height: 1.45; }
+.verdict-date { color: var(--ink-2); font-size: .8rem; }
+.order-list { list-style: none; padding: 0; margin: 0 0 12px; display: grid; gap: 8px; }
+.order-list li { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; padding: 10px 14px; background: var(--soft); border-radius: 12px; }
+.side { font-weight: 700; padding: 1px 10px; border-radius: 6px; font-size: .82rem; color: #fff; }
+.side.buy { background: var(--up); }
+.side.sell { background: var(--down); }
+.side.wait { background: var(--ink-2); }
+.why { margin: 0; max-width: 46em; background: var(--soft); border-radius: 12px; padding: 12px 16px; font-size: .92rem; }
+.meter { display: grid; grid-template-columns: repeat(3, 4.2em); text-align: center; font-size: .8rem; background: var(--soft); border-radius: 10px; padding: 3px; }
+.meter span { padding: 3px 0; color: var(--ink-2); border-radius: 8px; }
+.meter span.on { background: var(--card); color: var(--ink); font-weight: 700; box-shadow: 0 1px 4px rgb(0 0 0 / .12); }
+.meter-label { font-size: .74rem; color: var(--ink-2); text-align: center; margin-bottom: 4px; }
+.read-more { display: inline-flex; margin-top: 12px; font-weight: 700; text-decoration: none; }
+.read-more::after { content: "›"; margin-left: 6px; }
+
+/* ---------- お財布 ---------- */
+.wallet-bar { display: flex; height: 16px; border-radius: 99px; overflow: hidden; gap: 2px; margin-bottom: 14px; }
+.wallet-bar div { min-width: 4px; }
+.wallet-legend { list-style: none; padding: 0; margin: 0 0 6px; }
+.wallet-legend li { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--rule); }
+.wallet-legend li:last-child { border-bottom: 0; }
+.wallet-legend i { width: 12px; height: 12px; border-radius: 50%; }
+.wallet-legend small { color: var(--ink-2); }
+.wallet-legend .r { text-align: right; white-space: nowrap; line-height: 1.5; }
+.more { margin-top: 10px; }
+.more summary { cursor: pointer; color: var(--claude); font-size: .88rem; font-weight: 700; }
+.more[open] summary { margin-bottom: 10px; }
+
+/* ---------- 今日の値動き ---------- */
+.intra-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+.intra-grid > div { min-width: 0; }
+.intra-grid h3 { margin: 4px 0 6px; font-size: .9rem; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; font-size: .78rem; }
+.chips span { background: var(--soft); border-radius: 8px; padding: 2px 9px; font-variant-numeric: tabular-nums; }
+
+/* 予測 */
+.fc-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; margin: 4px 0 8px; }
+.fc-head b { font-size: 1.05rem; }
+
+/* 世界の指標 */
+.world { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); gap: 10px; }
+.world > div { background: var(--soft); border-radius: 12px; padding: 10px 14px; font-size: .84rem; }
+.world .w-name { font-weight: 700; }
+.world .w-val { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-family: var(--num); font-variant-numeric: tabular-nums; }
+.world .w-val b { font-size: 1.05rem; }
+.world small { display: block; color: var(--ink-2); font-size: .75rem; line-height: 1.5; margin-top: 4px; }
+
+/* ---------- 表 ---------- */
+table { width: 100%; border-collapse: collapse; font-size: .87rem; }
+th, td { text-align: left; padding: 9px 6px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+th { color: var(--ink-2); font-weight: 600; font-size: .78rem; }
+td.num, th.num { text-align: right; white-space: nowrap; }
 .table-wrap { overflow-x: auto; }
-
-.report-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 4px; }
-.badge { font-size: .75rem; padding: 2px 10px; border-radius: 99px; background: var(--chip); }
-.badge.bull { background: color-mix(in srgb, var(--up) 18%, transparent); }
-.badge.bear { background: color-mix(in srgb, var(--down) 18%, transparent); }
-.thinking p, .prose p { margin: 0 0 10px; }
-.thinking { background: var(--chip); border-radius: 12px; padding: 14px 16px; }
-.news-item { margin-bottom: 10px; }
-.news-item .impact { color: var(--text-2); font-size: .88rem; }
-.lesson { border-left: 3px solid var(--accent-3); padding: 4px 12px; margin-bottom: 10px; }
-.lesson b { display: block; }
-.tip { border-left: 3px solid var(--accent); padding: 4px 12px; }
 .trade-buy { color: var(--up); font-weight: 700; }
 .trade-sell { color: var(--down); font-weight: 700; }
-.rejected { opacity: .6; }
+.rejected { opacity: .55; }
+tr.pending { background: var(--warn); }
 
-.report-layout { display: grid; grid-template-columns: 220px 1fr; gap: 16px; }
+/* ---------- レポート ---------- */
+.report { padding: 24px 26px; }
+.report-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 4px; }
+.badge { font-size: .74rem; padding: 2px 10px; border-radius: 6px; background: var(--soft); font-weight: 600; }
+.badge.bull { background: color-mix(in srgb, var(--up) 18%, transparent); }
+.badge.bear { background: color-mix(in srgb, var(--down) 18%, transparent); }
+.report section { margin-top: 24px; max-width: 46em; }
+.report section > h3 { font-size: 1rem; margin: 0 0 8px; display: flex; align-items: center; gap: 10px; }
+.report section > h3 .step {
+  flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--claude); color: #fff;
+  font: 700 .78rem/24px var(--num); text-align: center;
+}
+.prose p { margin: 0 0 12px; }
+.thinking { border-left: 3px solid var(--claude); padding: 2px 0 2px 16px; }
+.news-item { margin-bottom: 12px; }
+.news-item .impact { color: var(--ink-2); font-size: .9rem; }
+.lesson { background: var(--soft); border-radius: 12px; padding: 12px 16px; margin-bottom: 10px; }
+.lesson b { display: block; }
+.tip { border-left: 3px solid var(--ma25); padding: 2px 0 2px 16px; }
+
+.report-layout { display: grid; grid-template-columns: 220px 1fr; gap: 14px; }
 .report-list { list-style: none; margin: 0; padding: 0; }
-.report-list li { padding: 10px 12px; border-radius: 10px; cursor: pointer; margin-bottom: 4px; background: var(--surface); border: 1px solid var(--border); }
-.report-list li.active { border-color: var(--accent); }
-.report-list small { display: block; color: var(--text-2); }
+.report-list li { padding: 10px 14px; border-radius: 12px; cursor: pointer; margin-bottom: 6px; background: var(--card); }
+.report-list li.active { box-shadow: inset 3px 0 0 var(--claude); color: var(--claude); font-weight: 700; }
+.report-list small { display: block; color: var(--ink-2); font-weight: 400; }
 
-.search { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg); color: var(--text); font-size: .95rem; margin-bottom: 12px; }
-.term { padding: 10px 0; border-bottom: 1px solid var(--border); }
-.term small { color: var(--text-2); }
+.search { width: 100%; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--rule); background: var(--soft); color: var(--ink); font-size: .95rem; margin-bottom: 12px; }
+.term { padding: 12px 0; border-bottom: 1px solid var(--rule); }
+.term small { color: var(--ink-2); }
+.guide { max-width: 760px; }
 
-.foot { max-width: 1100px; margin: 0 auto; padding: 16px 16px 40px; color: var(--text-2); font-size: .78rem; }
+.foot { max-width: 1040px; margin: 0 auto; padding: 8px 20px 48px; color: var(--ink-2); font-size: .76rem; }
 
+/* ---------- スマホ ---------- */
 @media (max-width: 720px) {
+  .appbar { padding-bottom: 20px; }
   .run-box { text-align: left; width: 100%; }
   .run-btn { width: 100%; }
+  .hero { grid-template-columns: 1fr; }
+  .hero-spark { height: 70px; }
+  /* タブバーを画面の下に固定 */
+  .tabs {
+    position: fixed; left: 0; right: 0; bottom: 0; margin: 0; border-radius: 0; padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
+    box-shadow: 0 -1px 0 var(--rule), 0 -6px 20px rgb(0 0 0 / .06); z-index: 10;
+  }
+  .tabs button { flex-direction: column; gap: 2px; padding: 6px 2px; font-size: .66rem; min-width: 0; }
+  .tabs button.active { background: transparent; }
+  .tabs svg { width: 22px; height: 22px; }
+  main { padding: 14px 12px 24px; }
+  .progress { margin: 14px 12px 0; }
+  .foot { padding-bottom: 96px; }
+  .card, .report { padding: 18px 16px; }
+  .intra-grid { grid-template-columns: 1fr; }
   .report-layout { grid-template-columns: 1fr; }
+  .race-row, .race-axis { grid-template-columns: 6.5em 1fr; }
+  .race-val { grid-column: 1 / -1; text-align: left; display: flex; gap: 10px; align-items: baseline; margin-top: -6px; }
+  .race-axis > :last-child { display: none; }
+  .verdict { grid-template-columns: 1fr; }
+  .meter-label { text-align: left; }
+  .meter { width: max-content; }
 }
 
-.cards.small { margin-bottom: 12px; }
-.cards.small .card { padding: 10px 14px; }
-.cards.small .value { font-size: 1.25rem; }
-.fc-table td, .fc-table th { padding: 6px; }
+/* サイドバーのロゴ（広い画面だけ表示） */
+.nav-brand { display: none; }
 
-.intra-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
-.intra-grid > div { min-width: 0; }
-.intra-grid h3 { margin: 4px 0 6px; }
-.chart-box.short { height: 220px; }
-.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; font-size: .8rem; }
-.chips span { background: var(--chip); border-radius: 8px; padding: 3px 8px; font-variant-numeric: tabular-nums; }
-@media (max-width: 720px) { .intra-grid { grid-template-columns: 1fr; } }
-.pending { background: var(--warn-bg); }
+/* ---------- パソコンの広い画面：左にメニュー、カードを横に並べる ---------- */
+@media (min-width: 1100px) {
+  body { display: grid; grid-template-columns: 232px minmax(0, 1fr); }
+  body > * { grid-column: 2; }
+
+  /* 左のサイドバー */
+  .tabs {
+    grid-column: 1; grid-row: 1 / span 10; align-self: start;
+    position: sticky; top: 0; height: 100vh; margin: 0; max-width: none; border-radius: 0;
+    flex-direction: column; justify-content: flex-start; gap: 4px; padding: 20px 14px;
+    box-shadow: 1px 0 0 var(--rule); overflow: visible;
+  }
+  .tabs button { flex: none; justify-content: flex-start; gap: 12px; padding: 11px 14px; font-size: .92rem; }
+  .tabs svg { width: 20px; height: 20px; }
+  .nav-brand { display: flex; gap: 10px; align-items: center; padding: 0 6px 22px; font-size: 1rem; }
+  .nav-brand .logo { background: var(--band); color: #fff; width: 34px; height: 34px; }
+
+  /* 上の帯：総資産（左）と実行ボタン（右） */
+  .appbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 32px; padding: 28px 40px 32px; }
+  .appbar-inner { display: contents; }
+  .appbar .brand { display: none; }
+  .run-box { grid-column: 2; grid-row: 1; align-self: start; }
+  .hero { grid-column: 1; grid-row: 1; max-width: none; margin: 0; padding: 0; grid-template-columns: minmax(0, 1fr) minmax(0, 480px); }
+  .hero-spark { height: 110px; }
+
+  .progress { max-width: none; margin: 20px 40px 0; }
+  main { max-width: 1680px; width: 100%; padding: 24px 40px 32px; }
+  .foot { max-width: 1680px; width: 100%; padding: 0 40px 40px; margin: 0; }
+
+  /* ホームのカードを12列のグリッドに並べる */
+  #tab-home.active { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 18px; align-items: start; grid-auto-flow: row dense; }
+  #tab-home > * { grid-column: span 12; margin: 0; }
+  #tab-home > .intro { order: -1; }
+  #match { grid-column: span 7; }
+  #sec-decision { grid-column: span 5; }
+  #sec-intra { grid-column: span 8; }
+  #sec-wallet { grid-column: span 4; }
+  #sec-perf, #sec-fc { grid-column: span 6; }
+  #latestReport { grid-column: span 8; grid-row: span 2; }
+  #latestReport .report { margin: 0; }
+  #sec-world, #sec-nikkei { grid-column: span 4; }
+  #sec-world .world { grid-template-columns: 1fr 1fr; }
+  #sec-nikkei .chart-box { height: 240px; }
+  #match, #sec-decision, #sec-intra, #sec-wallet, #sec-perf, #sec-fc { align-self: stretch; }
+
+  /* 過去のレポートなど、他のタブも広く使う */
+  .report-layout { grid-template-columns: 260px minmax(0, 1fr); }
+  .report section { max-width: 52em; }
+}

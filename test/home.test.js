@@ -40,7 +40,7 @@ for (const [name, charts] of [
     };
     await vm.runInNewContext(script, context);
     await new Promise(setImmediate);
-    assert.match(element('#cards').innerHTML, /総資産/);
+    assert.match(element('#heroTotal').innerHTML, /100,000/);
     assert.match(element('#latestReport').innerHTML, /レポートを表示/);
     assert.match(element('#fcLatest').innerHTML, /予測の根拠を表示/);
     assert.equal(element('#runBtn').disabled, false);
