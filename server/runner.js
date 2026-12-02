@@ -1,5 +1,5 @@
 // 「今日の判断をしてもらう」ボタンを押したときの処理の流れ
-import { db, getSetting, setSetting, getCash, getHoldings, transaction, INITIAL_CASH } from './db.js';
+import { db, getSetting, setSetting, getCash, getHoldings, transaction, backupDb, INITIAL_CASH } from './db.js';
 import { fetchMarketSnapshot } from './market.js';
 import { executeOrders, valuate } from './portfolio.js';
 import { askClaude, buildPrompt } from './claude.js';
@@ -154,5 +154,7 @@ async function run(today) {
 
   const filled = result.results.filter((r) => r.status === 'filled').length;
   const rejected = result.results.length - filled;
+  // 毎日の記録が消えないように、成功したらバックアップを取る（失敗しても本体には影響させない）
+  try { backupDb(); } catch (e) { console.error('バックアップに失敗:', e.message); }
   log(`✅ 完了！ 約定 ${filled}件${rejected ? ` / 却下 ${rejected}件` : ''}　総資産 ${after.total.toLocaleString()}円`);
 }

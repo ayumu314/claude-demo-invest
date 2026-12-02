@@ -77,6 +77,13 @@ DATA_DIR=./tmp npm start # 別のDBで試す（本番データを汚さない）
 CLAUDE_MODEL=sonnet npm start  # 使うモデルを指定
 ```
 
+## バックアップ
+
+- 毎日の判断が成功するたびに、自動で `data/backups/app-日付-時刻.db` にバックアップを取ります（最新30個を保存）
+- 手動で取りたいときは `npm run backup`
+- 復元したいときは、サーバーを止めてから `data/app.db*` を消し、バックアップを `data/app.db` という名前でコピーする
+- Mac が壊れたときのために、ときどき `data/backups/` を iCloud Drive などにコピーしておくと安心
+
 ## リセットしたいとき
 
 `data/app.db*` を削除すると、10万円からやり直しになります。

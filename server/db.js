@@ -1,8 +1,9 @@
 // SQLite データベース（Node.js 内蔵の node:sqlite を使用。追加インストール不要）
 import { DatabaseSync } from 'node:sqlite';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { jst } from './time.js';
 
 export const INITIAL_CASH = 100_000; // 架空の初期資金（円）
 
@@ -109,6 +110,24 @@ export function transaction(fn) {
     db.exec('ROLLBACK');
     throw e;
   }
+}
+
+/**
+ * データベースのバックアップを data/backups/ に作る（最新 keep 個だけ残す）。
+ * VACUUM INTO を使うと、WAL ファイルの中身も含めた「その瞬間の完全なコピー」が1ファイルにできる。
+ */
+export function backupDb(keep = 30) {
+  const dir = path.join(dataDir, 'backups');
+  mkdirSync(dir, { recursive: true });
+  const t = jst();
+  const stamp = `${t.date.replaceAll('-', '')}-${t.time.slice(0, 5).replace(':', '')}`; // 日本時間 20261202-1721
+  const file = path.join(dir, `app-${stamp}.db`);
+  rmSync(file, { force: true });
+  db.exec(`VACUUM INTO '${file.replaceAll("'", "''")}'`);
+
+  const old = readdirSync(dir).filter((f) => /^app-.*\.db$/.test(f)).sort().slice(0, -keep);
+  for (const f of old) rmSync(path.join(dir, f));
+  return file;
 }
 
 export function getCash() {
