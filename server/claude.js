@@ -1,0 +1,205 @@
+// Claude Code をヘッドレスモード（claude -p）で動かして、今日の判断をもらう
+import { spawn } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+const PROMPT_TEMPLATE = readFileSync(fileURLToPath(new URL('./prompt.md', import.meta.url)), 'utf8');
+const TIMEOUT_MS = 15 * 60 * 1000;
+
+// Claude に返してほしい JSON の形（JSON Schema）
+export const DECISION_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['outlook', 'market_summary', 'news', 'analysis', 'strategy', 'orders', 'forecast', 'lessons', 'chart_tip', 'next_watch'],
+  properties: {
+    forecast: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['direction', 'reason', 'days'],
+      properties: {
+        direction: { type: 'string', enum: ['上昇', '下落', '横ばい'], description: '5取引日後までの全体的な方向' },
+        reason: { type: 'string', description: '予測の根拠（初心者向けに）' },
+        days: {
+          type: 'array',
+          minItems: 5,
+          maxItems: 5,
+          description: '次の取引日から5取引日分の日経平均の終値予測',
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['close', 'low', 'high'],
+            properties: {
+              close: { type: 'number', description: '最も可能性が高いと考える終値' },
+              low: { type: 'number', description: '80%の確率でこれより上になる下限' },
+              high: { type: 'number', description: '80%の確率でこれより下になる上限' },
+            },
+          },
+        },
+      },
+    },
+    outlook: { type: 'string', enum: ['強気', '中立', '弱気'], description: '今の相場に対するスタンス' },
+    market_summary: { type: 'string', description: '今日の日経平均の動きとその理由（3〜6文）' },
+    news: {
+      type: 'array',
+      maxItems: 6,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['title', 'impact'],
+        properties: {
+          title: { type: 'string' },
+          impact: { type: 'string', description: 'このニュースが株価にどう影響するか、初心者向けに' },
+          url: { type: 'string' },
+        },
+      },
+    },
+    analysis: { type: 'string', description: '今日の判断の根拠を解説する読者向けコラム。段落は改行で区切る' },
+    strategy: { type: 'string', description: '現在の運用方針（1〜3文）' },
+    orders: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['ticker', 'side', 'shares', 'reason'],
+        properties: {
+          ticker: { type: 'string', description: '例: 7203.T' },
+          side: { type: 'string', enum: ['buy', 'sell'] },
+          shares: { type: 'integer', minimum: 1 },
+          reason: { type: 'string' },
+        },
+      },
+    },
+    lessons: {
+      type: 'array',
+      minItems: 1,
+      maxItems: 2,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['term', 'explanation'],
+        properties: { term: { type: 'string' }, explanation: { type: 'string' } },
+      },
+    },
+    chart_tip: { type: 'string' },
+    next_watch: { type: 'string' },
+  },
+};
+
+export function buildPrompt(vars) {
+  return PROMPT_TEMPLATE.replace(/\{\{(\w+)\}\}/g, (_, k) => (vars[k] ?? `{{${k}}}`));
+}
+
+/**
+ * claude -p を起動して構造化された判断（JSON）を受け取る。
+ * @param {string} prompt
+ * @param {(msg:string)=>void} onProgress  検索などの途中経過を通知
+ */
+// 一時的な通信エラー・混雑など、待ってやり直せば直りそうなエラー
+const TRANSIENT = /ECONNRESET|ETIMEDOUT|ECONNREFUSED|EAI_AGAIN|socket hang up|Connection (dropped|error)|overloaded|529|50[234]|rate.?limit|timed? ?out/i;
+const MAX_ATTEMPTS = 3;
+
+export async function askClaude(prompt, onProgress = () => {}) {
+  // CLAUDE_MODEL 環境変数でモデルを指定できる（未指定なら Claude Code の既定モデル）
+  let model = process.env.CLAUDE_MODEL || null;
+  let switchedModel = false;
+
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await runClaudeOnce(prompt, onProgress, model);
+    } catch (e) {
+      // まれに安全フィルターが普通の内容を誤検知することがあるので、その場合だけ別モデルで1回やり直す
+      if (/safeguards flagged/i.test(e.message) && !switchedModel && model !== 'sonnet') {
+        onProgress('⚠️ 安全フィルターの誤検知が出たので、Sonnet モデルでやり直します');
+        model = 'sonnet';
+        switchedModel = true;
+        continue;
+      }
+      // 通信エラーなら少し待ってやり直す（30秒 → 60秒）
+      if (TRANSIENT.test(e.message) && attempt < MAX_ATTEMPTS) {
+        const wait = 30 * attempt;
+        onProgress(`⚠️ 通信エラーが出ました（${attempt}回目）。${wait}秒後にやり直します`);
+        await new Promise((r) => setTimeout(r, wait * 1000));
+        continue;
+      }
+      throw e;
+    }
+  }
+}
+
+function runClaudeOnce(prompt, onProgress, model) {
+  return new Promise((resolve, reject) => {
+    const args = [
+      '-p',
+      '--output-format', 'stream-json',
+      '--verbose',
+      '--tools', 'WebSearch,WebFetch',          // 使えるツールを検索・閲覧だけに制限
+      '--allowedTools', 'WebSearch,WebFetch',
+      '--strict-mcp-config',                     // 外部の MCP サーバーは読み込まない
+      '--no-session-persistence',
+      '--json-schema', JSON.stringify(DECISION_SCHEMA),
+      ...(model ? ['--model', model] : []),
+    ];
+
+    let child;
+    try {
+      child = spawn('claude', args, { stdio: ['pipe', 'pipe', 'pipe'] });
+    } catch (e) {
+      return reject(new Error(`claude コマンドを起動できませんでした: ${e.message}`));
+    }
+
+    const timer = setTimeout(() => {
+      child.kill('SIGTERM');
+      reject(new Error('Claude の応答が15分以内に返ってきませんでした'));
+    }, TIMEOUT_MS);
+
+    let buf = '';
+    let stderr = '';
+    let finalEvent = null;
+
+    child.stdout.on('data', (chunk) => {
+      buf += chunk;
+      let idx;
+      while ((idx = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, idx).trim();
+        buf = buf.slice(idx + 1);
+        if (!line) continue;
+        let ev;
+        try { ev = JSON.parse(line); } catch { continue; }
+        handleEvent(ev);
+      }
+    });
+
+    function handleEvent(ev) {
+      if (ev.type === 'assistant' && !ev.parent_tool_use_id) {
+        for (const c of ev.message?.content ?? []) {
+          if (c.type !== 'tool_use') continue;
+          if (c.name === 'WebSearch') onProgress(`🔍 検索中: 「${c.input?.query}」`);
+          else if (c.name === 'WebFetch') onProgress(`📄 記事を読んでいます: ${c.input?.url}`);
+          else if (c.name === 'StructuredOutput') onProgress('✍️ レポートをまとめています');
+        }
+      }
+      if (ev.type === 'result') finalEvent = ev;
+    }
+
+    child.stderr.on('data', (d) => { stderr += d; });
+
+    child.on('error', (e) => {
+      clearTimeout(timer);
+      reject(new Error(e.code === 'ENOENT'
+        ? 'claude コマンドが見つかりません。Claude Code をインストールしてログインしてください'
+        : e.message));
+    });
+
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      if (finalEvent?.structured_output) return resolve(finalEvent.structured_output);
+      // 念のため: result が JSON 文字列で返ってきた場合
+      if (typeof finalEvent?.result === 'string') {
+        try { return resolve(JSON.parse(finalEvent.result)); } catch { /* fallthrough */ }
+      }
+      reject(new Error(`Claude から判断を受け取れませんでした (exit ${code}) ${finalEvent?.result ?? stderr}`.slice(0, 800)));
+    });
+
+    child.stdin.end(prompt);
+  });
+}

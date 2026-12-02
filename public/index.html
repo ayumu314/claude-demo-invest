@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Claude デモ投資</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <h1>Claude デモ投資</h1>
+      <p class="sub">架空の10万円で、Claude が毎日日本株を運用中</p>
+    </div>
+    <div class="run-box">
+      <button id="runBtn" class="run-btn">今日の判断をしてもらう</button>
+      <p id="runHint" class="hint"></p>
+    </div>
+  </header>
+
+  <div id="progress" class="progress" hidden>
+    <div class="spinner" aria-hidden="true"></div>
+    <div>
+      <strong id="progressStage">準備中…</strong>
+      <ul id="progressLog"></ul>
+    </div>
+  </div>
+
+  <nav class="tabs" role="tablist">
+    <button data-tab="home" class="active">ホーム</button>
+    <button data-tab="reports">過去のレポート</button>
+    <button data-tab="trades">売買履歴</button>
+    <button data-tab="glossary">用語集</button>
+    <button data-tab="guide">チャートの見方</button>
+  </nav>
+
+  <main>
+    <!-- ホーム -->
+    <section id="tab-home" class="tab active">
+      <p id="priceWarn" class="panel note" hidden></p>
+      <div class="cards" id="cards"></div>
+
+      <div class="panel">
+        <h2 id="intraTitle">今日の値動き（5分ごと）</h2>
+        <p class="note">点線は前日の終値。線が点線より上ならプラス、下ならマイナスです。東京市場は 前場 9:00〜11:30 ／ 昼休み ／ 後場 12:30〜15:30</p>
+        <div class="intra-grid">
+          <div>
+            <h3>日経平均</h3>
+            <div class="chips" id="intraNikkeiStats"></div>
+            <div class="chart-box short"><canvas id="intraNikkei"></canvas></div>
+          </div>
+          <div>
+            <h3>Claude の総資産</h3>
+            <div class="chips" id="intraPfStats"></div>
+            <div class="chart-box short"><canvas id="intraPf"></canvas></div>
+            <p class="note" id="intraPfNote"></p>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>資産の推移：Claude vs 日経平均</h2>
+        <p class="note">青: Claude の総資産 ／ オレンジ: 初日に10万円で日経平均をそのまま買っていた場合</p>
+        <div class="chart-box"><canvas id="perfChart"></canvas></div>
+        <p id="perfEmpty" class="empty" hidden>まだデータがありません。「今日の判断をしてもらう」を押すと記録が始まります。</p>
+      </div>
+
+      <div class="panel">
+        <h2>日経平均の予測 vs 実際</h2>
+        <p class="note">Claude が毎回「次の5取引日の終値」を予測して、あとで実際の終値と答え合わせします。帯は「80%の確率でこの中に収まる」と Claude が考えた幅です</p>
+        <div class="cards small" id="fcStats"></div>
+        <div class="chart-box"><canvas id="fcChart"></canvas></div>
+        <p id="fcEmpty" class="empty" hidden>まだ予測がありません。「今日の判断をしてもらう」を押すと、最初の予測が出ます。</p>
+        <div id="fcLatest"></div>
+      </div>
+
+      <div class="panel">
+        <h2>日経平均（直近120日）</h2>
+        <p class="note">移動平均線 = 過去◯日の終値の平均。株価が線の上なら上昇の勢い、下なら下落の勢いがあると見られます</p>
+        <div class="chart-box"><canvas id="nikkeiChart"></canvas></div>
+      </div>
+
+      <div class="panel">
+        <h2>世界の指標（いま）</h2>
+        <div class="world" id="world"></div>
+      </div>
+
+      <div id="latestReport"></div>
+
+      <div class="panel">
+        <h2>保有銘柄</h2>
+        <div id="holdings"></div>
+      </div>
+    </section>
+
+    <!-- 過去のレポート -->
+    <section id="tab-reports" class="tab">
+      <div class="report-layout">
+        <ul id="reportList" class="report-list"></ul>
+        <div id="reportDetail"></div>
+      </div>
+    </section>
+
+    <!-- 売買履歴 -->
+    <section id="tab-trades" class="tab">
+      <div class="panel"><h2>売買履歴</h2><div id="trades"></div></div>
+    </section>
+
+    <!-- 用語集 -->
+    <section id="tab-glossary" class="tab">
+      <div class="panel">
+        <h2>用語集</h2>
+        <p class="note">Claude が毎日解説した用語が、ここにどんどん貯まっていきます</p>
+        <input id="glossarySearch" class="search" placeholder="用語を検索…">
+        <div id="glossary"></div>
+      </div>
+    </section>
+
+    <!-- nikkei225jp.com の見方 -->
+    <section id="tab-guide" class="tab">
+      <div class="panel guide">
+        <h2>nikkei225jp.com（日経平均リアルタイムチャート）の見方</h2>
+        <p>このサイトは、日経平均とそれに影響する世界中の指標を1ページで見られるサイトです。情報が多いので、まずは次の順番で見るのがおすすめです。</p>
+
+        <h3>① 日経平均株価（現物）</h3>
+        <p>東京市場が開いている平日9:00〜15:30に動きます。前日比がプラスかマイナスかで、今日の相場の雰囲気がわかります。</p>
+
+        <h3>② 日経平均先物（日経225先物）</h3>
+        <p>先物は夜間（16:30〜翌6:00）も取引されています。<b>朝、東京市場が開く前に先物を見ると「今日の日経平均がどのくらいで始まりそうか」の予想</b>ができます。シカゴの CME 先物も同じように使えます。</p>
+
+        <h3>③ NYダウ・ナスダック・S&amp;P500（米国株）</h3>
+        <p>日本の株は、前の晩のアメリカ市場の影響を強く受けます。米国株が大きく上がった翌朝は日経平均も上がりやすく、大きく下がった翌朝は下がりやすいです。</p>
+
+        <h3>④ SOX指数（フィラデルフィア半導体株指数）</h3>
+        <p>アメリカの半導体株の指数です。日経平均は東京エレクトロンやアドバンテストなど半導体関連の比率が高いので、SOX が動くと日経平均もつられて動きやすいです。</p>
+
+        <h3>⑤ ドル円（為替）</h3>
+        <p><b>円安（ドル円の数字が上がる）</b>になると、トヨタなどの輸出企業は海外での売上が円に直すと増えるので、株価が上がりやすくなります。逆に<b>円高</b>になると下がりやすいです。</p>
+
+        <h3>⑥ VIX（恐怖指数）</h3>
+        <p>投資家がどれくらい不安を感じているかを表す数字です。目安は20前後で、30を超えるとかなり不安な状態、つまり相場が荒れやすい状態です。</p>
+
+        <h3>⑦ 米10年国債利回り（長期金利）</h3>
+        <p>金利が急に上がると、ハイテク株（成長株）が売られやすくなります。銀行株は、逆に金利上昇が追い風になることが多いです。</p>
+
+        <h3>毎日のおすすめルーティン</h3>
+        <ol>
+          <li><b>朝（8:00〜9:00）</b>：前夜の米国株と SOX を見て、先物で今日の始まり方を予想する</li>
+          <li><b>昼</b>：日経平均と先物の動きを確認して、予想が当たったか見る</li>
+          <li><b>大引け後（15:30〜）</b>：このアプリで「今日の判断をしてもらう」を押して、Claude の分析と自分の予想を比べる</li>
+        </ol>
+        <p><a href="https://nikkei225jp.com/chart/" target="_blank" rel="noopener">nikkei225jp.com を開く ↗</a></p>
+
+        <div id="tipHistory"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    これは架空のお金によるシミュレーションで、投資の助言ではありません。価格データは Yahoo Finance から取得しています（遅延の可能性があります）。
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

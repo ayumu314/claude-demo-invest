@@ -1,0 +1,120 @@
+// SQLite データベース（Node.js 内蔵の node:sqlite を使用。追加インストール不要）
+import { DatabaseSync } from 'node:sqlite';
+import { mkdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+
+export const INITIAL_CASH = 100_000; // 架空の初期資金（円）
+
+const dataDir = process.env.DATA_DIR || fileURLToPath(new URL('../data/', import.meta.url));
+mkdirSync(dataDir, { recursive: true });
+
+export const db = new DatabaseSync(path.join(dataDir, 'app.db'));
+
+db.exec(`
+  PRAGMA journal_mode = WAL;
+
+  -- 設定値（現金残高・開始日・開始時の日経平均など）
+  CREATE TABLE IF NOT EXISTS settings (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  );
+
+  -- 毎日のレポート（1日1件）
+  CREATE TABLE IF NOT EXISTS reports (
+    date           TEXT PRIMARY KEY,   -- YYYY-MM-DD（日本時間）
+    mode           TEXT NOT NULL,      -- 'trade'（売買日） | 'review'（休場日の振り返り）
+    outlook        TEXT,               -- 強気 / 中立 / 弱気
+    market_summary TEXT,
+    news_json      TEXT,
+    thinking       TEXT,
+    strategy       TEXT,
+    lessons_json   TEXT,
+    chart_tip      TEXT,
+    next_watch     TEXT,
+    raw_json       TEXT,               -- Claude の生の回答（デバッグ用）
+    created_at     TEXT NOT NULL
+  );
+
+  -- 売買履歴（却下された注文も記録して、なぜダメだったかを学べるようにする）
+  CREATE TABLE IF NOT EXISTS trades (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    date          TEXT NOT NULL,
+    ticker        TEXT NOT NULL,
+    name          TEXT,
+    side          TEXT NOT NULL,       -- 'buy' | 'sell'
+    shares        INTEGER NOT NULL,
+    price         REAL,
+    amount        INTEGER,             -- 約定金額（円）
+    realized_pnl  INTEGER,             -- 売却時の確定損益（円）
+    reason        TEXT,
+    status        TEXT NOT NULL,       -- 'filled'（約定） | 'rejected'（却下）
+    reject_reason TEXT
+  );
+
+  -- 現在の保有銘柄
+  CREATE TABLE IF NOT EXISTS holdings (
+    ticker   TEXT PRIMARY KEY,
+    name     TEXT,
+    shares   INTEGER NOT NULL,
+    avg_cost REAL NOT NULL             -- 平均取得単価
+  );
+
+  -- 毎日の資産スナップショット（グラフ用）
+  CREATE TABLE IF NOT EXISTS snapshots (
+    date           TEXT PRIMARY KEY,
+    cash           INTEGER NOT NULL,
+    holdings_value INTEGER NOT NULL,
+    total          INTEGER NOT NULL,
+    nikkei         REAL,
+    benchmark      INTEGER             -- 初日に10万円で日経平均を買っていたら今いくら？
+  );
+
+  -- 日経平均の予測（次の5取引日分の終値）
+  CREATE TABLE IF NOT EXISTS forecasts (
+    made_on     TEXT PRIMARY KEY,      -- 予測した日
+    base_price  REAL NOT NULL,         -- 予測した時点の日経平均
+    direction   TEXT,                  -- 上昇 / 下落 / 横ばい
+    reason      TEXT,
+    points_json TEXT NOT NULL          -- [{close, low, high}] × 5（1日先〜5日先）
+  );
+
+  -- 用語集（毎日の解説が貯まっていく）
+  CREATE TABLE IF NOT EXISTS glossary (
+    term        TEXT PRIMARY KEY,
+    explanation TEXT NOT NULL,
+    first_seen  TEXT NOT NULL
+  );
+`);
+
+export function getSetting(key, fallback = null) {
+  const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key);
+  return row ? JSON.parse(row.value) : fallback;
+}
+
+export function setSetting(key, value) {
+  db.prepare(
+    'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'
+  ).run(key, JSON.stringify(value));
+}
+
+/** fn をトランザクション内で実行。途中でエラーが出たら全部取り消す */
+export function transaction(fn) {
+  db.exec('BEGIN');
+  try {
+    const result = fn();
+    db.exec('COMMIT');
+    return result;
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+}
+
+export function getCash() {
+  return getSetting('cash', INITIAL_CASH);
+}
+
+export function getHoldings() {
+  return db.prepare('SELECT ticker, name, shares, avg_cost FROM holdings ORDER BY ticker').all();
+}
