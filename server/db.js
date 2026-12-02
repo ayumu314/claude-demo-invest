@@ -4,6 +4,7 @@ import { mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { jst } from './time.js';
+import { finalizedCloses, withTargetDates } from './forecast.js';
 
 export const INITIAL_CASH = 100_000; // 架空の初期資金（円）
 
@@ -77,7 +78,13 @@ db.exec(`
     base_price  REAL NOT NULL,         -- 予測した時点の日経平均
     direction   TEXT,                  -- 上昇 / 下落 / 横ばい
     reason      TEXT,
-    points_json TEXT NOT NULL          -- [{close, low, high}] × 5（1日先〜5日先）
+    points_json TEXT NOT NULL          -- [{date, close, low, high}] × 5
+  );
+
+  -- 採点用の日経平均の確定終値（日次の取得範囲から外れたあとも保存する）
+  CREATE TABLE IF NOT EXISTS nikkei_closes (
+    date  TEXT PRIMARY KEY,
+    close REAL NOT NULL
   );
 
   -- 用語集（毎日の解説が貯まっていく）
@@ -147,4 +154,31 @@ export function getCash() {
 
 export function getHoldings() {
   return db.prepare('SELECT ticker, name, shares, avg_cost FROM holdings ORDER BY ticker').all();
+}
+
+export function saveNikkeiCloses(history, fetchedAt) {
+  const bars = finalizedCloses(history, fetchedAt);
+  if (!bars.length) return;
+  const insert = db.prepare('INSERT INTO nikkei_closes (date, close) VALUES (?, ?) ON CONFLICT(date) DO NOTHING');
+  transaction(() => {
+    for (const { date, close } of bars) insert.run(date, close);
+  });
+}
+
+export function getNikkeiCloses() {
+  return db.prepare('SELECT date, close FROM nikkei_closes ORDER BY date').all();
+}
+
+// 以前の予測は対象日を持っていないため、作成日と営業日カレンダーから復元する。
+const oldForecasts = db.prepare(`
+  SELECT made_on, points_json FROM forecasts
+  WHERE EXISTS (SELECT 1 FROM json_each(points_json) WHERE json_extract(value, '$.date') IS NULL)
+`).all();
+if (oldForecasts.length) {
+  const update = db.prepare('UPDATE forecasts SET points_json = ? WHERE made_on = ?');
+  transaction(() => {
+    for (const { made_on, points_json } of oldForecasts) {
+      update.run(JSON.stringify(withTargetDates(made_on, JSON.parse(points_json))), made_on);
+    }
+  });
 }

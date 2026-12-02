@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Claude デモ投資</title>
   <link rel="stylesheet" href="style.css">
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+  <script defer src="chart.umd.js"></script>
+  <script defer src="app.js"></script>
 </head>
 <body>
   <header class="top">
@@ -38,6 +39,7 @@
   <main>
     <!-- ホーム -->
     <section id="tab-home" class="tab active">
+      <p id="chartWarn" class="panel note" role="status" hidden>グラフを表示できません。予測表やレポートは利用できます。</p>
       <p id="priceWarn" class="panel note" hidden></p>
       <div class="cards" id="cards"></div>
 
@@ -69,7 +71,8 @@
       <div class="panel">
         <h2>日経平均の予測 vs 実際</h2>
         <p class="note">Claude が毎回「次の5取引日の終値」を予測して、あとで実際の終値と答え合わせします。帯は「80%の確率でこの中に収まる」と Claude が考えた幅です</p>
-        <div class="cards small" id="fcStats"></div>
+        <p id="fcPriceWarn" class="note" hidden>最新の終値を取得できなかったため、保存済みの終値で答え合わせしています。</p>
+        <div id="fcStats"></div>
         <div class="chart-box"><canvas id="fcChart"></canvas></div>
         <p id="fcEmpty" class="empty" hidden>まだ予測がありません。「今日の判断をしてもらう」を押すと、最初の予測が出ます。</p>
         <div id="fcLatest"></div>
@@ -162,6 +165,5 @@
     これは架空のお金によるシミュレーションで、投資の助言ではありません。価格データは Yahoo Finance から取得しています（遅延の可能性があります）。
   </footer>
 
-  <script src="app.js"></script>
 </body>
 </html>

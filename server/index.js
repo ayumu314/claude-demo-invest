@@ -1,7 +1,7 @@
 // Express サーバー：API と画面（public/）を配信する
 import express from 'express';
 import { fileURLToPath } from 'node:url';
-import { db, getSetting, getCash, getHoldings, INITIAL_CASH } from './db.js';
+import { db, getSetting, getCash, getHoldings, INITIAL_CASH, saveNikkeiCloses, getNikkeiCloses } from './db.js';
 import { fetchQuotes, fetchNikkeiHistory, fetchIntraday, summarizeIntraday } from './market.js';
 import { valuate, intradayValue } from './portfolio.js';
 import { job, startRun, checkCanRun, loadForecasts } from './runner.js';
@@ -32,6 +32,10 @@ app.use((req, res, next) => {
 });
 
 app.use(express.json());
+app.get('/chart.umd.js', (req, res) => {
+  const chart = new URL('./chart.umd.js', import.meta.resolve('chart.js'));
+  res.sendFile(fileURLToPath(chart));
+});
 app.use(express.static(fileURLToPath(new URL('../public/', import.meta.url))));
 
 // 外部 API を叩きすぎないよう、価格は60秒キャッシュする
@@ -53,7 +57,8 @@ const parseReport =(r) => r && {
   trades: db.prepare('SELECT * FROM trades WHERE date = ? ORDER BY id').all(r.date),
   forecast: (() => {
     const f = db.prepare('SELECT * FROM forecasts WHERE made_on = ?').get(r.date);
-    return f && { ...f, points: JSON.parse(f.points_json), points_json: undefined };
+    if (!f) return undefined;
+    return evaluateForecasts([{ ...f, points: JSON.parse(f.points_json), points_json: undefined }], getNikkeiCloses())[0];
   })(),
   news_json: undefined, lessons_json: undefined, raw_json: undefined,
 };
@@ -101,8 +106,17 @@ app.get('/api/state', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+function refreshNikkeiHistory() {
+  return cached('n225hist', 10 * 60_000, async () => {
+    const fetchedAt = new Date();
+    const history = await fetchNikkeiHistory(120);
+    saveNikkeiCloses(history, fetchedAt);
+    return history;
+  });
+}
+
 app.get('/api/nikkei-history', async (req, res, next) => {
-  try { res.json(await cached('n225hist', 10 * 60_000, () => fetchNikkeiHistory(120))); } catch (e) { next(e); }
+  try { res.json(await refreshNikkeiHistory()); } catch (e) { next(e); }
 });
 
 // 今日（直近の取引日）の5分ごとの値動き：日経平均と Claude の総資産
@@ -139,9 +153,14 @@ app.get('/api/intraday', async (req, res, next) => {
 // 日経平均の予測と答え合わせ
 app.get('/api/forecast', async (req, res, next) => {
   try {
-    const history = await cached('n225hist', 10 * 60_000, () => fetchNikkeiHistory(120));
-    const evaluated = evaluateForecasts(loadForecasts(), history);
-    res.json({ history, forecasts: evaluated, stats: forecastStats(evaluated) });
+    const refreshed = await refreshNikkeiHistory().catch((e) => {
+      console.error('日経平均の終値を更新できませんでした:', e.message);
+      return null;
+    });
+    const closes = getNikkeiCloses();
+    const evaluated = evaluateForecasts(loadForecasts(), closes);
+    const byHorizon = Array.from({ length: 5 }, (_, i) => ({ offset: i + 1, ...forecastStats(evaluated, i + 1) }));
+    res.json({ history: closes.slice(-120), forecasts: evaluated, stats: { ...byHorizon[0], byHorizon }, stale: refreshed === null });
   } catch (e) { next(e); }
 });
 

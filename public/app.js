@@ -1,4 +1,4 @@
-/* global Chart */ // Chart.js は index.html で CDN から読み込んでいる
+/* global Chart */
 // ダッシュボードの画面ロジック（バニラJS）
 const $ = (sel) => document.querySelector(sel);
 const yen = (n) => (n == null ? '-' : `${Math.round(n).toLocaleString()}円`);
@@ -34,10 +34,21 @@ document.querySelectorAll('.tabs button').forEach((btn) => {
 // ---------- ホーム ----------
 let perfChart, nikkeiChart;
 
-function chartDefaults() {
-  Chart.defaults.color = css('--text-2');
-  Chart.defaults.borderColor = css('--border');
-  Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
+function replaceChart(canvas, previous, config) {
+  try {
+    previous?.destroy();
+    if (typeof Chart !== 'function') throw new Error('Chart.js を読み込めませんでした');
+    Chart.defaults.color = css('--text-2');
+    Chart.defaults.borderColor = css('--border');
+    Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
+    canvas.parentElement.hidden = false;
+    return new Chart(canvas, config);
+  } catch (e) {
+    canvas.parentElement.hidden = true;
+    $('#chartWarn').hidden = false;
+    console.error(e);
+    return null;
+  }
 }
 
 function lineOpts(yFormat) {
@@ -88,15 +99,13 @@ function renderPerf(s) {
   };
   const opts = lineOpts(yen);
   opts.elements.point.radius = snaps.length < 30 ? 3 : 0;
-  perfChart?.destroy();
-  perfChart = new Chart($('#perfChart'), { type: 'line', data, options: opts });
+  perfChart = replaceChart($('#perfChart'), perfChart, { type: 'line', data, options: opts });
 }
 
 async function renderNikkei() {
   const hist = await api('/api/nikkei-history');
   const fmt = (v) => Math.round(v).toLocaleString();
-  nikkeiChart?.destroy();
-  nikkeiChart = new Chart($('#nikkeiChart'), {
+  nikkeiChart = replaceChart($('#nikkeiChart'), nikkeiChart, {
     type: 'line',
     data: {
       labels: hist.map((h) => h.date.slice(5)),
@@ -114,12 +123,12 @@ async function renderNikkei() {
 let intraNikkeiChart, intraPfChart;
 
 /** 1本の線 ＋ 前日終値の点線 のチャートを描く */
-function intradayChart(canvas, prev, bars, label, color, fmt) {
+function intradayChart(canvas, previous, prev, bars, label, color, fmt) {
   const opts = lineOpts(fmt);
   opts.plugins.legend.display = false;
   opts.scales.x.ticks.maxTicksLimit = 7;
   opts.plugins.tooltip.callbacks.label = (c) => `${c.dataset.label}: ${fmt(c.parsed.y)}`;
-  return new Chart(canvas, {
+  return replaceChart(canvas, previous, {
     type: 'line',
     data: {
       labels: bars.map((b) => b.time),
@@ -142,7 +151,6 @@ async function renderIntraday() {
   const fmt = (v) => Math.round(v).toLocaleString();
   $('#intraTitle').textContent = `今日の値動き（5分ごと）${d.date ? `・${d.date}` : ''}`;
 
-  intraNikkeiChart?.destroy();
   const n = d.nikkei;
   if (n.bars.length) {
     const s = n.summary;
@@ -151,22 +159,23 @@ async function renderIntraday() {
       <span>高値 ${fmt(s.high.close)}（${s.high.time}）</span>
       <span>安値 ${fmt(s.low.close)}（${s.low.time}）</span>
       <span>現在/終値 ${fmt(s.last.close)} ${diffText(s.last.close, n.prevClose, fmt)}</span>`;
-    intraNikkeiChart = intradayChart($('#intraNikkei'), n.prevClose, n.bars.map((b) => ({ time: b.time, v: b.close })), '日経平均', css('--accent-2'), fmt);
+    intraNikkeiChart = intradayChart($('#intraNikkei'), intraNikkeiChart, n.prevClose, n.bars.map((b) => ({ time: b.time, v: b.close })), '日経平均', css('--accent-2'), fmt);
   } else {
     $('#intraNikkeiStats').innerHTML = '<span>データがまだありません</span>';
+    $('#intraNikkei').parentElement.hidden = true;
   }
 
-  intraPfChart?.destroy();
   const p = d.portfolio;
   if (p?.bars.length) {
     const last = p.bars.at(-1).total;
     $('#intraPfStats').innerHTML = `<span>前日 ${yen(p.prevTotal)}</span><span>現在 ${yen(last)} ${diffText(last, p.prevTotal, fmt)}</span>`;
-    intraPfChart = intradayChart($('#intraPf'), p.prevTotal, p.bars.map((b) => ({ time: b.time, v: b.total })), 'Claude の総資産', css('--accent'), yen);
+    intraPfChart = intradayChart($('#intraPf'), intraPfChart, p.prevTotal, p.bars.map((b) => ({ time: b.time, v: b.total })), 'Claude の総資産', css('--accent'), yen);
     $('#intraPfNote').textContent = d.tradedToday
       ? 'この日に売買しているので、「今の持ち株をこの日ずっと持っていたら」の動きです'
       : '';
   } else {
     $('#intraPfStats').innerHTML = '<span>まだ株を持っていません</span>';
+    $('#intraPf').parentElement.hidden = true;
     $('#intraPfNote').textContent = '';
   }
 }
@@ -179,35 +188,46 @@ function forecastDaysTable(points) {
   return `<div class="table-wrap"><table class="fc-table">
     <thead><tr><th>日付</th><th class="num">予測</th><th class="num">予測の幅(80%)</th><th class="num">実際</th><th class="num">誤差</th></tr></thead>
     <tbody>${points.map((p) => `<tr>
-      <td>${esc(p.date)}${p.estimatedDate ? ' <small>(見込み)</small>' : ''}</td>
+      <td>${esc(p.date)}</td>
       <td class="num">${fmtN(p.predicted)}</td>
       <td class="num">${fmtN(p.low)}〜${fmtN(p.high)}</td>
-      <td class="num">${p.actual != null ? fmtN(p.actual) : '<small>まだ</small>'}</td>
+      <td class="num">${p.actual != null ? fmtN(p.actual) : '<small>採点待ち</small>'}</td>
       <td class="num ${signCls(p.error)}">${p.error != null ? `${p.error > 0 ? '+' : ''}${fmtN(p.error)}${p.inRange ? ' ✓' : ' ✗'}` : ''}</td>
     </tr>`).join('')}</tbody></table></div>
     <p class="note">誤差 = 実際 − 予測。✓ は予測の幅の中に収まった、✗ は外れた</p>`;
 }
 
 async function renderForecast() {
-  const { history, forecasts, stats } = await api('/api/forecast');
+  const { history, forecasts, stats, stale } = await api('/api/forecast');
   const empty = forecasts.length === 0;
   $('#fcEmpty').hidden = !empty;
+  $('#fcPriceWarn').hidden = !stale;
   $('#fcChart').parentElement.hidden = empty;
 
-  $('#fcStats').innerHTML = stats.count
-    ? `<div class="card"><div class="label">答え合わせした予測</div><div class="value">${stats.count}回</div><div class="delta">翌営業日の予測で採点</div></div>
-       <div class="card"><div class="label">上がる/下がるの的中率</div><div class="value">${stats.directionHitRate.toFixed(0)}%</div><div class="delta">50%ならコイン投げと同じ</div></div>
-       <div class="card"><div class="label">平均のズレ</div><div class="value">${fmtN(stats.meanAbsError)}円</div><div class="delta">${stats.meanAbsErrorPct.toFixed(2)}%</div></div>
-       <div class="card"><div class="label">幅の中に収まった率</div><div class="value">${stats.inRangeRate.toFixed(0)}%</div><div class="delta">80%に近いほど幅が正確</div></div>`
-    : `<div class="card"><div class="label">成績</div><div class="delta">${empty ? '予測が出たら、ここに成績が出ます' : '最初の答え合わせは、次の取引日の大引け（15:30）後にできます'}</div></div>`;
+  $('#fcStats').innerHTML = empty ? '' : `
+    <div class="table-wrap"><table class="fc-table">
+      <thead><tr><th>予測期間</th><th class="num">採点数</th><th class="num">方向の的中率</th><th class="num">平均のズレ</th><th class="num">予測幅に収まった率</th></tr></thead>
+      <tbody>${stats.byHorizon.map((s) => `<tr>
+        <th scope="row">${s.offset}営業日先</th><td class="num">${s.count}</td>
+        <td class="num">${s.count ? s.directionHitRate.toFixed(0) + '%' : '—'}</td>
+        <td class="num">${s.count ? yen(s.meanAbsError) : '—'}</td>
+        <td class="num">${s.count ? s.inRangeRate.toFixed(0) + '%' : '—'}</td>
+      </tr>`).join('')}</tbody>
+    </table></div>`;
 
-  if (empty) { $('#fcLatest').innerHTML = ''; fcChart?.destroy(); return; }
+  if (empty) { $('#fcLatest').innerHTML = ''; fcChart?.destroy(); fcChart = null; return; }
 
   const latest = forecasts.at(-1);
+  $('#fcLatest').innerHTML = `
+    <h3>🔮 最新の予測（${esc(latest.made_on)}・基準 ${fmtN(latest.base_price)}円）
+      <span class="badge ${latest.direction === '上昇' ? 'bull' : latest.direction === '下落' ? 'bear' : ''}">${esc(latest.direction)}</span></h3>
+    <div class="prose">${prose(latest.reason)}</div>
+    ${forecastDaysTable(latest.points)}`;
+
   const past = forecasts.slice(0, -1);
   const shown = history.slice(-30); // 予測との差が見やすいよう直近30日に絞る
   const labels = [...new Set([...shown.map((h) => h.date), ...forecasts.flatMap((f) => f.points.map((p) => p.date))])]
-    .filter((d) => d >= shown[0].date).sort();
+    .filter((d) => d >= (shown[0]?.date ?? latest.made_on)).sort();
   const at = (pairs) => { const m = new Map(pairs); return labels.map((d) => m.get(d) ?? null); };
 
   const accent2 = css('--accent-2');
@@ -233,14 +253,7 @@ async function renderForecast() {
   opts.plugins.tooltip.callbacks.label = (c) => c.dataset.label === '予測の幅（80%）'
     ? `予測の幅: ${fmtN(c.chart.data.datasets[3].data[c.dataIndex])}〜${fmtN(c.parsed.y)}`
     : `${c.dataset.label}: ${fmtN(c.parsed.y)}`;
-  fcChart?.destroy();
-  fcChart = new Chart($('#fcChart'), { type: 'line', data: { labels, datasets }, options: opts });
-
-  $('#fcLatest').innerHTML = `
-    <h3>🔮 最新の予測（${esc(latest.made_on)}・基準 ${fmtN(latest.base_price)}円）
-      <span class="badge ${latest.direction === '上昇' ? 'bull' : latest.direction === '下落' ? 'bear' : ''}">${esc(latest.direction)}</span></h3>
-    <div class="prose">${prose(latest.reason)}</div>
-    ${forecastDaysTable(latest.points)}`;
+  fcChart = replaceChart($('#fcChart'), fcChart, { type: 'line', data: { labels, datasets }, options: opts });
 }
 
 function renderWorld(s) {
@@ -298,7 +311,7 @@ function reportHTML(r) {
 
     ${r.forecast ? `<h3>🔮 日経平均の予測（次の5取引日）：${esc(r.forecast.direction)}</h3>
       <div class="prose">${prose(r.forecast.reason)}</div>
-      <p class="note">${r.forecast.points.map((p, i) => `${i + 1}日後 ${fmtN(p.close)}円（${fmtN(p.low)}〜${fmtN(p.high)}）`).join(' ／ ')}</p>` : ''}
+      ${forecastDaysTable(r.forecast.points)}` : ''}
 
     ${r.lessons?.length ? `<h3>📚 今日の用語</h3>${r.lessons.map((l) => `<div class="lesson"><b>${esc(l.term)}</b>${esc(l.explanation)}</div>`).join('')}` : ''}
 
@@ -374,19 +387,19 @@ function startPolling() {
 
 // ---------- 各タブの読み込み ----------
 async function loadHome() {
-  chartDefaults();
+  $('#chartWarn').hidden = true;
   try {
     const [s, latest] = await Promise.all([api('/api/state'), api('/api/reports/latest')]);
     $('#priceWarn').hidden = !s.priceError;
     $('#priceWarn').textContent = s.priceError ? `⚠️ ${s.priceError}` : '';
     renderCards(s);
-    renderPerf(s);
     renderWorld(s);
     renderHoldings(s);
     renderPending(s.pendingOrders ?? []);
     $('#latestReport').innerHTML = reportHTML(latest);
     renderRunState(s);
     if (s.job?.running) startPolling();
+    renderPerf(s);
     renderNikkei().catch(console.error);
     renderForecast().catch(console.error);
     renderIntraday().catch(console.error);

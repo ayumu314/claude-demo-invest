@@ -1,12 +1,12 @@
 // 「今日の判断をしてもらう」ボタンを押したときの処理の流れ
-import { db, getSetting, setSetting, getCash, getHoldings, transaction, backupDb, INITIAL_CASH } from './db.js';
+import { db, getSetting, setSetting, getCash, getHoldings, transaction, backupDb, INITIAL_CASH, saveNikkeiCloses, getNikkeiCloses } from './db.js';
 import { fetchMarketSnapshot } from './market.js';
 import { valuate } from './portfolio.js';
 import { askClaude, buildPrompt } from './claude.js';
 import { jst } from './time.js';
 import { isTradingDay, prevTradingDay, sessionPhase, fillTimeFor } from './calendar.js';
 import { placeOrders, settlePending, getPendingOrders } from './orders.js';
-import { evaluateForecasts } from './forecast.js';
+import { evaluateForecasts, withTargetDates } from './forecast.js';
 
 /** DB の予測を読み込む（古い順） */
 export function loadForecasts() {
@@ -65,7 +65,9 @@ async function run(today) {
 
   // 1. 市場データ取得
   log('📈 市場データを取得しています（日経平均・世界の指標・225銘柄）');
+  const fetchedAt = new Date();
   const market = await fetchMarketSnapshot();
+  saveNikkeiCloses(market.nikkei.history, fetchedAt);
   if (!market.nikkei.price) throw new Error('日経平均の価格が取得できませんでした');
 
   // 2. データの鮮度チェック（取引日なのに今日のデータがない＝古いデータで判断してしまうので止める）
@@ -102,7 +104,7 @@ async function run(today) {
     trades: db.prepare("SELECT side, ticker, name, shares, price, status FROM trades WHERE date = ? AND status != 'rejected'").all(r.date),
   }));
   const glossary = db.prepare('SELECT term FROM glossary ORDER BY first_seen').all().map((g) => g.term);
-  const pastForecasts = evaluateForecasts(loadForecasts(), market.nikkei.history)
+  const pastForecasts = evaluateForecasts(loadForecasts(), getNikkeiCloses())
     .filter((f) => f.points[0]?.actual != null)
     .slice(-10).reverse()
     .map((f) => ({
@@ -175,8 +177,10 @@ async function run(today) {
     );
 
     if (decision.forecast?.days?.length) {
-      db.prepare('INSERT OR REPLACE INTO forecasts (made_on, base_price, direction, reason, points_json) VALUES (?, ?, ?, ?, ?)')
-        .run(today, market.nikkei.price, decision.forecast.direction, decision.forecast.reason, JSON.stringify(decision.forecast.days));
+      const days = decision.forecast.days.map(({ close, low, high }) => ({ close, low, high }));
+      const points = withTargetDates(today, days);
+      db.prepare('INSERT INTO forecasts (made_on, base_price, direction, reason, points_json) VALUES (?, ?, ?, ?, ?)')
+        .run(today, market.nikkei.price, decision.forecast.direction, decision.forecast.reason, JSON.stringify(points));
     }
 
     const insG = db.prepare('INSERT OR IGNORE INTO glossary (term, explanation, first_seen) VALUES (?, ?, ?)');

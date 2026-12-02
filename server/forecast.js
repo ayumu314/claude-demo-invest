@@ -1,44 +1,31 @@
 // 日経平均予測の答え合わせ（DB に依存しない純粋な関数なのでテストしやすい）
+import { nextTradingDay } from './calendar.js';
 import { jst, MARKET_CLOSE_MIN } from './time.js';
 
-/** 'YYYY-MM-DD' の次の平日を n 個返す（祝日は考慮しない＝あくまで目安） */
-export function nextWeekdays(fromDate, n) {
-  const out = [];
-  const d = new Date(`${fromDate}T00:00:00Z`);
-  while (out.length < n) {
-    d.setUTCDate(d.getUTCDate() + 1);
-    const wd = d.getUTCDay();
-    if (wd !== 0 && wd !== 6) out.push(d.toISOString().slice(0, 10));
-  }
-  return out;
+/** 保存済みの対象日は維持し、旧形式の予測だけ営業日カレンダーで補う。 */
+export function withTargetDates(madeOn, points) {
+  let date = madeOn;
+  return points.map((point) => {
+    date = point.date ?? nextTradingDay(date);
+    return { ...point, date };
+  });
 }
 
-/**
- * 予測と実際の終値を突き合わせる。
- * @param {Array<{made_on, base_price, direction, reason, points:[{close,low,high}]}>} forecasts
- * @param {Array<{date, close}>} history  日経平均の日足（古い順）
- * @param {Date} now
- */
-export function evaluateForecasts(forecasts, history, now = new Date()) {
+export function finalizedCloses(history, now = new Date()) {
   const t = jst(now);
-  // 今日の足は大引け（＋少し余裕）を過ぎるまで確定していない
-  const isFinal = (date) => date < t.date || (date === t.date && t.minutes >= MARKET_CLOSE_MIN + 15);
-  const finalBars = history.filter((b) => isFinal(b.date));
+  return history.filter(({ date, close }) => Number.isFinite(close) && close > 0 &&
+    (date < t.date || (date === t.date && t.minutes >= MARKET_CLOSE_MIN + 15)));
+}
 
+/** 保存した対象日と一致する終値でのみ答え合わせする。 */
+export function evaluateForecasts(forecasts, history, now = new Date()) {
+  const closes = new Map(finalizedCloses(history, now).map(({ date, close }) => [date, close]));
   return forecasts.map((f) => {
-    // 予測した日より後の取引日を順番に当てはめる
-    const after = finalBars.filter((b) => b.date > f.made_on);
-    const lastKnown = after.at(-1)?.date ?? (finalBars.filter((b) => b.date <= f.made_on).at(-1)?.date ?? f.made_on);
-    const projected = nextWeekdays(lastKnown > f.made_on ? lastKnown : f.made_on, f.points.length);
-    let p = 0;
-    const points = f.points.map((pt, i) => {
-      const bar = after[i];
-      const date = bar ? bar.date : projected[p++];
-      const actual = bar ? bar.close : null;
+    const points = withTargetDates(f.made_on, f.points).map((pt, i) => {
+      const actual = closes.get(pt.date) ?? null;
       return {
         offset: i + 1,
-        date,
-        estimatedDate: !bar,
+        date: pt.date,
         predicted: pt.close,
         low: pt.low,
         high: pt.high,
@@ -51,10 +38,10 @@ export function evaluateForecasts(forecasts, history, now = new Date()) {
   });
 }
 
-/** 翌営業日（1日先）予測の成績 */
-export function forecastStats(evaluated) {
+/** 指定した営業日数先の予測成績。 */
+export function forecastStats(evaluated, offset = 1) {
   const done = evaluated
-    .map((f) => ({ f, p: f.points[0] }))
+    .map((f) => ({ f, p: f.points[offset - 1] }))
     .filter(({ p }) => p && p.actual != null);
   if (!done.length) return { count: 0 };
 
