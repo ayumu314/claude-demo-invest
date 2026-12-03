@@ -690,34 +690,28 @@ function gaugeSVG(r) {
 function renderUlDots(idx) {
   const items = idx.pairs.map((p) => ({ ...p, kind: linkKind(p.usPct, p.jpPct) }));
   if (idx.latest && !idx.latestFinal) items.push({ ...idx.latest, kind: linkKind(idx.latest.usPct, idx.latest.jpPct), live: true });
-  // カレンダーのように並べる：縦＝曜日（月〜金）、横＝週。上に月の名前
-  const dayNo = (d) => Date.parse(`${d}T00:00:00Z`) / 864e5;
-  const wd = (d) => new Date(`${d}T00:00:00Z`).getUTCDay(); // 1=月 … 5=金
-  const start = items.length ? dayNo(items[0].date) - (wd(items[0].date) - 1) : 0; // 最初の週の月曜
-  const cells = items.map((p, i) => ({ ...p, i, col: Math.floor((dayNo(p.date) - start) / 7) + 2, row: wd(p.date) + 1 }));
-  const monthHeads = [];
-  for (const c of cells) {
-    const m = +c.date.slice(5, 7);
-    if (!monthHeads.length || monthHeads.at(-1).m !== m) monthHeads.push({ m, col: c.col });
-  }
+  // 1か月＝1行。マスの下に日付を書く（左から古い順）
+  const months = new Map();
+  items.forEach((p, i) => { const m = p.date.slice(0, 7); if (!months.has(m)) months.set(m, []); months.get(m).push({ ...p, i }); });
   const same = idx.pairs.filter((p) => linkKind(p.usPct, p.jpPct) === 'same').length;
   $('#ulDots').innerHTML = `
     <p class="ul-dots-head"><b class="num">${idx.pairs.length}</b>日中 <b class="num">${same}</b>日が <span class="ul-dot same" aria-hidden="true"></span> 同じ向き</p>
-    <div class="ul-cal">
-      ${['月', '火', '水', '木', '金'].map((w, k) => `<span class="ul-wd" style="grid-row:${k + 2}">${w}</span>`).join('')}
-      ${monthHeads.map((h) => `<span class="ul-month" style="grid-column:${h.col} / span 3">${h.m}月</span>`).join('')}
-      ${cells.map((p) => `<button type="button" class="ul-dot ${p.kind}${p.live ? ' live' : ''}" style="grid-column:${p.col};grid-row:${p.row}" data-i="${p.i}" aria-label="${esc(`${md(p.usDate)}夜 ${idx.name} ${pct(p.usPct)} → ${md(p.date)} 日経 ${pct(p.jpPct)}`)}"></button>`).join('')}
-    </div>
+    ${[...months].map(([m, list]) => `
+      <div class="ul-month-row">
+        <span class="ul-month">${+m.slice(5)}月</span>
+        <div class="ul-days">${list.map((p) => `
+          <button type="button" class="ul-day" data-i="${p.i}" aria-label="${esc(`${md(p.usDate)}夜 ${idx.name} ${pct(p.usPct)} → ${md(p.date)} 日経 ${pct(p.jpPct)}`)}">
+            <span class="ul-dot ${p.kind}${p.live ? ' live' : ''}"></span><small>${+p.date.slice(8)}</small>
+          </button>`).join('')}</div>
+      </div>`).join('')}
     <p class="ul-legend"><span><span class="ul-dot same"></span>同じ向き</span><span><span class="ul-dot diff"></span>逆の向き</span><span><span class="ul-dot flat"></span>アメリカがほぼ動かず</span>${items.at(-1)?.live ? `<span><span class="ul-dot ${items.at(-1).kind} live"></span>今日（取引中）</span>` : ''}</p>`;
-  const cal = $('#ulDots .ul-cal');
-  cal.scrollLeft = cal.scrollWidth; // 画面がせまいときは、いちばん新しい日が見えるようにする
   const show = (b) => {
     const p = items[+b.dataset.i];
-    document.querySelectorAll('#ulDots .ul-dot.on').forEach((x) => x.classList.remove('on'));
+    document.querySelectorAll('#ulDots .ul-day.on').forEach((x) => x.classList.remove('on'));
     b.classList.add('on');
     $('#ulReadout').innerHTML = `${esc(md(p.usDate))}の夜 ${esc(idx.name)} <b class="${signCls(p.usPct)}">${pct(p.usPct)}</b> → ${esc(md(p.date))} 日経平均 <b class="${signCls(p.jpPct)}">${pct(p.jpPct)}</b>${p.live ? '（途中）' : ''}　${KIND_BADGE[p.kind] ?? ''}`;
   };
-  document.querySelectorAll('#ulDots button.ul-dot').forEach((b) => {
+  document.querySelectorAll('#ulDots button.ul-day').forEach((b) => {
     b.addEventListener('mouseenter', () => show(b));
     b.addEventListener('focus', () => show(b));
     b.addEventListener('click', () => show(b));
