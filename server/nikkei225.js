@@ -271,3 +271,58 @@ export const WORLD = [
   { symbol: '^TNX', name: '米10年国債利回り' },
   { symbol: 'CL=F', name: 'WTI原油先物' },
 ];
+
+// 米国と日本の比較に使う指数（「昨夜のアメリカ → 今日の日経」）
+export const US_INDEXES = [
+  { symbol: '^GSPC', name: 'S&P500', note: 'アメリカの大企業500社。アメリカ株全体の調子' },
+  { symbol: '^IXIC', name: 'ナスダック', note: 'ハイテク・AI企業が多い指数' },
+  { symbol: '^SOX', name: 'SOX指数', note: 'アメリカの半導体株。日本の半導体株がつられやすい' },
+];
+
+// AI株と、それにつられて動きやすい日本株（日本株はすべて日経225構成銘柄）
+// leader: 日本株と比べる代表の米国銘柄（「これが上がった翌日、日本株も上がったか」）
+export const AI_THEMES = [
+  {
+    id: 'chips',
+    name: 'AI半導体',
+    why: 'AI を動かすには高性能な半導体が大量に必要です。米国の半導体メーカーが伸びると、半導体をつくる装置や検査装置の日本企業にも注文が増えると考えられ、株価がつられやすくなります。',
+    us: [
+      { symbol: 'NVDA', name: 'NVIDIA', note: 'AI 向け半導体（GPU）の最大手' },
+      { symbol: 'AVGO', name: 'Broadcom', note: 'AI 向けの特注半導体・通信用半導体' },
+    ],
+    leader: 'NVDA',
+    jp: [
+      { ticker: '6857.T', name: 'アドバンテスト', note: '半導体の検査装置。NVIDIA 向けが多い' },
+      { ticker: '8035.T', name: '東京エレクトロン', note: '半導体の製造装置' },
+      { ticker: '6146.T', name: 'ディスコ', note: '半導体を切ったり削ったりする装置' },
+      { ticker: '6920.T', name: 'レーザーテック', note: '半導体の材料の検査装置' },
+    ],
+  },
+  {
+    id: 'datacenter',
+    name: 'AIデータセンター投資',
+    why: '大手 IT 企業は AI のために巨大なデータセンターを建てています。その建設には光ファイバーや電線、電力設備が必要なので、日本の電線・電機メーカーにも追い風になると見られています。',
+    us: [
+      { symbol: 'MSFT', name: 'Microsoft', note: 'クラウド（Azure）と ChatGPT への出資' },
+      { symbol: 'GOOGL', name: 'Alphabet', note: 'Google の親会社。Gemini を開発' },
+      { symbol: 'AMZN', name: 'Amazon', note: 'クラウド最大手（AWS）' },
+      { symbol: 'META', name: 'Meta', note: 'Facebook・Instagram の会社。AI に巨額投資' },
+    ],
+    leader: 'MSFT',
+    jp: [
+      { ticker: '5803.T', name: 'フジクラ', note: 'データセンター向けの光ファイバー' },
+      { ticker: '5801.T', name: '古河電工', note: '光ファイバー・電線' },
+      { ticker: '6501.T', name: '日立製作所', note: '電力設備・IT サービス' },
+    ],
+  },
+  {
+    id: 'invest',
+    name: 'AI企業への投資',
+    why: 'ソフトバンクグループは OpenAI などの AI 企業に大きく投資しています。そのため、AI・ハイテク株全体の雰囲気（ナスダック）に左右されやすい銘柄です。',
+    us: [],
+    leader: '^IXIC',
+    jp: [
+      { ticker: '9984.T', name: 'ソフトバンクG', note: 'OpenAI などの AI 企業に投資' },
+    ],
+  },
+];

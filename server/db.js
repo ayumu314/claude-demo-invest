@@ -104,6 +104,7 @@ addColumn('trades', 'fill_date', 'TEXT');   // 約定予定日（予約注文）
 addColumn('trades', 'fill_time', 'TEXT');   // 約定予定時刻 '09:00' / '12:30'
 addColumn('trades', 'filled_at', 'TEXT');   // 実際に約定した日時（ISO）
 addColumn('reports', 'market_date', 'TEXT'); // 判断に使った株価データの日付（休場日は直近の取引日）
+addColumn('reports', 'us_link', 'TEXT');     // 米国株・AI株とのつながりの解説
 // status に 'pending'（約定待ち）が加わった
 
 export function getSetting(key, fallback = null) {

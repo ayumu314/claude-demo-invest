@@ -7,6 +7,7 @@ import { valuate, intradayValue } from './portfolio.js';
 import { job, startRun, checkCanRun, loadForecasts } from './runner.js';
 import { evaluateForecasts, forecastStats } from './forecast.js';
 import { WORLD } from './nikkei225.js';
+import { buildUsLink } from './linkdata.js';
 import { jst } from './time.js';
 import { settlePending, getPendingOrders } from './orders.js';
 import { killRunningClaude } from './claude.js';
@@ -164,6 +165,11 @@ app.get('/api/forecast', async (req, res, next) => {
     const byHorizon = Array.from({ length: 5 }, (_, i) => ({ offset: i + 1, ...forecastStats(evaluated, i + 1) }));
     res.json({ history: closes.slice(-120), forecasts: evaluated, stats: { ...byHorizon[0], byHorizon }, stale: refreshed === null });
   } catch (e) { next(e); }
+});
+
+// 米国株・AI株と日本株のつながり（昨夜のアメリカ → 今日の日本）
+app.get('/api/us-link', async (req, res, next) => {
+  try { res.json(await buildUsLink(await refreshNikkeiHistory())); } catch (e) { next(e); }
 });
 
 app.get('/api/reports', (req, res) => {

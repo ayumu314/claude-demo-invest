@@ -15,6 +15,7 @@
   --claude: #2f6bd8;      /* Claude の線・棒 */
   --nikkei: #ec8a1e;      /* 日経平均の線・棒 */
   --ma25: #0e9f8a;
+  --us: #7b52c9;          /* アメリカ株の線・棒 */
   --sheet: #ffffff;
   --marker: #ffe066;
   --up: #0f8a47;
@@ -40,6 +41,7 @@
     --claude: #6fa4ff;
     --nikkei: #ffa552;
     --ma25: #3fcfb6;
+    --us: #b495ff;
     --sheet: #182132;
     --marker: #c9a92a;
     --up: #45d184;
@@ -293,6 +295,7 @@ tr.pending { background: var(--warn); }
   .tabs button { flex-direction: column; gap: 2px; padding: 6px 2px; font-size: .66rem; min-width: 0; }
   .tabs button.active { background: transparent; }
   .tabs svg { width: 22px; height: 22px; }
+  .tab-long { display: none; } /* 6つのタブが入るよう、スマホでは短くする */
   main { padding: 14px 12px 24px; }
   .progress { margin: 14px 12px 0; }
   .foot { padding-bottom: 96px; }
@@ -305,6 +308,40 @@ tr.pending { background: var(--warn); }
   .verdict { grid-template-columns: 1fr; }
   .meter-label { text-align: left; }
   .meter { width: max-content; }
+}
+
+/* ---------- 米国株・AI株とのつながり ---------- */
+#ulTiles .ul-us { border-left: 3px solid var(--us); }
+#ulTiles .ul-jp { border-left: 3px solid var(--nikkei); }
+#ulTiles .w-val b { font-size: 1.25rem; }
+.seg { display: inline-flex; background: var(--soft); border-radius: 10px; padding: 3px; gap: 2px; margin: 4px 0 12px; flex-wrap: wrap; }
+.seg button { border: 0; background: transparent; color: var(--ink-2); font: 600 .84rem var(--sans); padding: 6px 12px; border-radius: 8px; cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--card); color: var(--ink); box-shadow: 0 1px 3px rgb(0 0 0 / .12); }
+.ul-rates { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 10px; margin-bottom: 12px; }
+.ul-rates > div { background: var(--soft); border-radius: 12px; padding: 10px 14px; }
+.ul-rates span { display: block; font-size: .8rem; color: var(--ink-2); }
+.ul-rates b { font-size: 1.8rem; line-height: 1.3; }
+.ul-rates small { display: block; font-size: .78rem; }
+.ul-theme + .ul-theme { border-top: 1px solid var(--rule); margin-top: 16px; padding-top: 4px; }
+.ul-theme h4 { margin: 0 0 6px; font-size: .8rem; color: var(--ink-2); font-weight: 600; }
+.ul-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.ul-list { list-style: none; margin: 0; padding: 0; }
+.ul-list li { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--rule); font-size: .9rem; }
+.ul-list li:last-child { border-bottom: 0; }
+.ul-list small { display: block; color: var(--ink-2); font-size: .75rem; line-height: 1.5; }
+.ul-list .num { white-space: nowrap; font-weight: 700; }
+.ul-list .ul-same { color: var(--ink); }
+@media (max-width: 720px) { .ul-cols { grid-template-columns: 1fr; } }
+@media (min-width: 1100px) {
+  #tab-uslink.active { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 18px; align-items: start; }
+  #tab-uslink > * { grid-column: span 12; margin: 0; }
+  #ul-today { grid-column: span 7; align-self: stretch; }
+  #ul-claude { grid-column: span 5; align-self: stretch; }
+  #ul-today:has(+ #ul-claude[hidden]) { grid-column: span 12; }
+  #ul-rate, #ul-compare { grid-column: span 6; align-self: stretch; }
+  #ul-ai { grid-column: span 8; }
+  #ul-learn { grid-column: span 4; }
+  #ulTiles { grid-template-columns: 1fr 1fr; }
 }
 
 /* サイドバーのロゴ（広い画面だけ表示） */

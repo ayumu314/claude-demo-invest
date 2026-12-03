@@ -456,6 +456,9 @@ function reportHTML(r) {
       <div class="news-item"><b>${safeUrl(x.url) ? `<a href="${safeUrl(x.url)}" target="_blank" rel="noopener">${esc(x.title)}</a>` : esc(x.title)}</b>
       <div class="impact">${esc(x.impact)}</div></div>`).join('')}</section>` : ''}
 
+    ${r.us_link ? `<section>${step('アメリカを見る：米国株・AI株とのつながり')}
+      <div class="prose">${prose(r.us_link)}</div></section>` : ''}
+
     <section>${step('考えて決める：Claude の判断と理由')}
       <div class="thinking prose">${prose(r.thinking)}</div>
       <h3 style="margin-top:18px">この日の売買</h3>
@@ -600,9 +603,149 @@ async function loadGuide() {
     ? `<h3>👀 今日のポイント（${esc(latest.date)}）</h3><div class="tip prose">${prose(latest.chart_tip)}</div>` : '';
 }
 
-const loaders = { home: loadHome, reports: loadReports, trades: loadTrades, glossary: loadGlossary, guide: loadGuide };
+// ---------- 米国株・AI株とのつながり ----------
+let ulData = null;
+let ulIndex = '^GSPC';
+let ulRateChart, ulCompareChart;
+const usDay = (d) => `${jpDate(d)}の夜`;
+const moveWord = (n) => (n == null ? '-' : Math.abs(n) < 0.1 ? 'ほぼ横ばい' : n > 0 ? '上昇' : '下落');
+
+/** 割合をことばにする（50%はコイン投げと同じ。60日くらいだと±8%くらいは偶然でもぶれる） */
+function rateWord(r, short = false) {
+  if (r == null) return short ? '-' : 'まだ数えられません';
+  if (r >= 70) return short ? 'よく連動' : 'よく同じ向きに動いている';
+  if (r >= 58) return short ? 'やや連動' : 'やや同じ向きに動きやすい';
+  if (r > 35) return short ? 'ほぼ無関係' : 'ほとんど関係なし（コイン投げと同じくらい）';
+  return short ? '逆向きが多い' : '逆に動きやすい';
+}
+
+function ulStory(sp) {
+  const p = sp?.latest;
+  if (!p) return 'アメリカのデータを取得できませんでした。';
+  const head = `${usDay(p.usDate)}のアメリカ（S&P500）は${moveWord(p.usPct)}（${pct(p.usPct)}）、${jpDate(p.date)}の日経平均は${moveWord(p.jpPct)}（${pct(p.jpPct)}）${sp.latestFinal ? '' : '（取引中の途中経過）'}。`;
+  if (Math.abs(p.usPct) < 0.1) return `${head}アメリカがほとんど動かなかったので、日経平均はアメリカ以外の理由で動いた日です。`;
+  if (Math.sign(p.usPct) === Math.sign(p.jpPct)) return `${head}アメリカと同じ向き。教科書どおりの日です。`;
+  return `${head}アメリカと逆の向き。為替や日本のニュースなど、別の理由が強かった日です。`;
+}
+
+function renderUlToday(d) {
+  const sp = d.indexes.find((i) => i.symbol === '^GSPC');
+  $('#ulStory').textContent = ulStory(sp);
+  const tiles = d.indexes.filter((i) => i.latest).map((i) => ({ name: i.name, sub: usDay(i.latest.usDate), v: i.latest.usPct, note: i.note }));
+  if (sp?.latest) tiles.push({ name: '日経平均', sub: jpDate(sp.latest.date) + (sp.latestFinal ? '' : '（途中）'), v: sp.latest.jpPct, note: '日本の代表的な225社', jp: true });
+  $('#ulTiles').innerHTML = tiles.map((t) => `
+    <div class="${t.jp ? 'ul-jp' : 'ul-us'}">
+      <div class="w-name">${esc(t.name)} <small style="display:inline">${esc(t.sub)}</small></div>
+      <div class="w-val"><b class="${signCls(t.v)}">${arrow(t.v)} ${pct(t.v)}</b></div>
+      <small>${esc(t.note)}</small>
+    </div>`).join('');
+  $('#ulTodayNote').textContent = 'アメリカの取引は日本時間の朝6時（夏は5時）に終わるので、日本の取引日にはその前の晩のアメリカの結果が効きます。';
+}
+
+function renderUlRate() {
+  const idx = ulData.indexes.find((i) => i.symbol === ulIndex);
+  $('#ulSeg').innerHTML = ulData.indexes.map((i) =>
+    `<button type="button" data-sym="${esc(i.symbol)}" aria-pressed="${i.symbol === ulIndex}">${esc(i.name)}</button>`).join('');
+  document.querySelectorAll('#ulSeg button').forEach((b) => b.addEventListener('click', () => { ulIndex = b.dataset.sym; renderUlRate(); }));
+  const st = idx?.stats;
+  if (!st?.count) {
+    $('#ulRates').innerHTML = '<p class="empty">データを取得できませんでした</p>';
+    ulRateChart?.destroy(); ulRateChart = null;
+    return;
+  }
+  const tile = (label, r, n) => `<div><span>${label}</span><b class="num">${r == null ? '-' : `${Math.round(r)}%`}</b><small>${esc(rateWord(r))}（${n}日）</small></div>`;
+  $('#ulRates').innerHTML = tile(`直近${ulData.days}取引日の全体`, st.sameRate, st.count)
+    + tile(`アメリカが${st.big.threshold}%以上動いた日だけ`, st.big.sameRate, st.big.count);
+
+  const pairs = idx.pairs;
+  const opts = lineOpts((v) => `${v > 0 ? '+' : ''}${v.toFixed(1)}%`);
+  opts.plugins.tooltip.callbacks.title = (items) => { const p = pairs[items[0].dataIndex]; return `${usDay(p.usDate)}（米）→ ${jpDate(p.date)}（日）`; };
+  opts.scales.x.ticks.maxTicksLimit = 6;
+  ulRateChart = replaceChart($('#ulRateChart'), ulRateChart, {
+    type: 'bar',
+    data: {
+      labels: pairs.map((p) => p.date.slice(5)),
+      datasets: [
+        { label: `前の晩の${idx.name}`, data: pairs.map((p) => p.usPct), backgroundColor: css('--us') },
+        { label: '翌日の日経平均', data: pairs.map((p) => p.jpPct), backgroundColor: css('--nikkei') },
+      ],
+    },
+    options: { ...opts, datasets: { bar: { categoryPercentage: 0.8, barPercentage: 0.9 } } },
+  });
+}
+
+function renderUlCompare(rows) {
+  if (!rows.length) { ulCompareChart?.destroy(); ulCompareChart = null; $('#ulCompareChart').parentElement.hidden = true; return; }
+  ulCompareChart = replaceChart($('#ulCompareChart'), ulCompareChart, {
+    type: 'line',
+    data: {
+      labels: rows.map((r) => r.date.slice(5)),
+      datasets: [
+        { label: '日経平均', data: rows.map((r) => r.jp), borderColor: css('--nikkei'), backgroundColor: css('--nikkei') },
+        { label: 'S&P500（前の晩）', data: rows.map((r) => r.us), borderColor: css('--us'), backgroundColor: css('--us') },
+      ],
+    },
+    options: lineOpts((v) => v.toFixed(1)),
+  });
+}
+
+function renderUlThemes(d) {
+  const nasdaq = d.indexes.find((i) => i.symbol === '^IXIC');
+  const row = (name, note, raw, extra = '') => {
+    const v = raw == null ? null : Math.round(raw * 100) / 100 || 0; // -0.00% を出さない
+    return `
+    <li><div><b>${esc(name)}</b><small>${esc(note)}</small>${extra}</div>
+      <span class="num ${signCls(v)}">${v == null ? '-' : `${arrow(v)} ${pct(v)}`}</span></li>`;
+  };
+  $('#ulThemes').innerHTML = d.themes.map((t) => {
+    const us = t.us.length
+      ? t.us.map((u) => row(u.name, u.note, u.changePct)).join('')
+      : row('ナスダック', 'ハイテク・AI企業が多い指数', nasdaq?.latest?.usPct);
+    const jp = t.jp.map((j) => {
+      const r = j.stats?.sameRate;
+      const extra = `<small class="ul-same">${esc(t.leader.name)}と同じ向き：<b>${r == null ? '-' : `${Math.round(r)}%`}</b>（${esc(rateWord(r, true))}）</small>`;
+      return row(j.name, j.note, j.changePct, extra);
+    }).join('');
+    return `
+    <div class="ul-theme">
+      <h3>${esc(t.name)}</h3>
+      <p class="note">${esc(t.why)}</p>
+      <div class="ul-cols">
+        <div><h4>アメリカ（前の晩）</h4><ul class="ul-list">${us}</ul></div>
+        <div><h4>つられやすい日本株（今日）</h4><ul class="ul-list">${jp}</ul></div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+async function loadUsLink() {
+  $('#ulWarn').hidden = true;
+  const latest = api('/api/reports/latest').catch(() => null);
+  try {
+    ulData = await api('/api/us-link');
+    renderUlToday(ulData);
+    renderUlRate();
+    renderUlCompare(ulData.compare);
+    renderUlThemes(ulData);
+  } catch (e) {
+    $('#ulWarn').hidden = false;
+    $('#ulWarn').textContent = `⚠️ アメリカのデータを読み込めませんでした（${e.message}）。少し待ってから開き直してください。`;
+    $('#ulStory').textContent = '';
+  }
+  const r = await latest;
+  $('#ul-claude').hidden = !r?.us_link;
+  if (r?.us_link) {
+    $('#ulClaudeDate').textContent = `${jpDate(r.date)}のレポートより`;
+    $('#ulClaude').innerHTML = prose(r.us_link);
+  }
+}
+
+const loaders = { home: loadHome, reports: loadReports, uslink: loadUsLink, trades: loadTrades, glossary: loadGlossary, guide: loadGuide };
 
 // ダークモード切替時にグラフの色を更新
-matchMedia('(prefers-color-scheme: dark)').addEventListener('change', loadHome);
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+  loadHome();
+  if ($('#tab-uslink').classList.contains('active')) loadUsLink();
+});
 
 loadHome();

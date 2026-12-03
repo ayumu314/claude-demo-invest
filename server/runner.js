@@ -1,6 +1,7 @@
 // 「今日の判断をしてもらう」ボタンを押したときの処理の流れ
 import { db, getSetting, setSetting, getCash, getHoldings, transaction, backupDb, INITIAL_CASH, saveNikkeiCloses, getNikkeiCloses } from './db.js';
-import { fetchMarketSnapshot } from './market.js';
+import { fetchMarketSnapshot, fetchNikkeiHistory } from './market.js';
+import { buildUsLink, linkForClaude } from './linkdata.js';
 import { valuate } from './portfolio.js';
 import { askClaude, buildPrompt } from './claude.js';
 import { jst } from './time.js';
@@ -69,6 +70,11 @@ async function run(today) {
   const market = await fetchMarketSnapshot();
   saveNikkeiCloses(market.nikkei.history, fetchedAt);
   if (!market.nikkei.price) throw new Error('日経平均の価格が取得できませんでした');
+  // 米国株・AI株とのつながり（過去60取引日の統計）。取れなくても判断は続ける
+  const usLink = await fetchNikkeiHistory(130).then((h) => buildUsLink(h)).then(linkForClaude).catch((e) => {
+    log(`⚠️ 米国株とのつながりのデータを取得できませんでした（${e.message}）。なしで続けます`);
+    return null;
+  });
 
   // 2. データの鮮度チェック（取引日なのに今日のデータがない＝古いデータで判断してしまうので止める）
   const tradingDay = isTradingDay(today);
@@ -141,6 +147,8 @@ async function run(today) {
     FETCHED_AT: market.fetchedAt,
     NIKKEI: JSON.stringify({ ...market.nikkei, history: market.nikkei.history.slice(-30) }),
     WORLD: JSON.stringify(market.world),
+    AI_STOCKS: JSON.stringify(market.ai),
+    US_LINK: usLink ? JSON.stringify(usLink, null, 1) : '（今日は取得できませんでした）',
     STOCKS: market.stocks.map((s) => JSON.stringify(s)).join('\n'),
   });
 
@@ -169,11 +177,12 @@ async function run(today) {
         r.fill_date ?? null, r.fill_time ?? null, r.filled_at ?? null);
     }
 
-    db.prepare(`INSERT INTO reports (date, mode, outlook, market_summary, news_json, thinking, strategy, lessons_json, chart_tip, next_watch, raw_json, created_at, market_date)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+    db.prepare(`INSERT INTO reports (date, mode, outlook, market_summary, news_json, thinking, strategy, lessons_json, chart_tip, next_watch, raw_json, created_at, market_date, us_link)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
       today, mode, decision.outlook, decision.market_summary, JSON.stringify(decision.news ?? []),
       decision.analysis, decision.strategy, JSON.stringify(decision.lessons ?? []),
       decision.chart_tip, decision.next_watch, JSON.stringify(decision), new Date().toISOString(), market.nikkei.lastTradeDate,
+      decision.us_link ?? null,
     );
 
     if (decision.forecast?.days?.length) {

@@ -1,7 +1,7 @@
 // 市場データの取得（Yahoo Finance）
 import YahooFinance from 'yahoo-finance2';
 import net from 'node:net';
-import { UNIVERSE, WORLD } from './nikkei225.js';
+import { UNIVERSE, WORLD, AI_THEMES } from './nikkei225.js';
 import { jst } from './time.js';
 
 // IPv4/IPv6 の接続試行の待ち時間を延ばす（回線によっては既定の250msだとタイムアウトしやすい）
@@ -34,9 +34,9 @@ export async function fetchQuotes(symbols) {
   return out;
 }
 
-/** 日経平均の日足（直近 days 日）＋移動平均 */
-export async function fetchNikkeiHistory(days = 120) {
-  const res = await withRetry(() => yf.chart('^N225', {
+/** 日足（直近 days 日）＋移動平均。date は取引した国の日付（米国株なら米国の取引日） */
+export async function fetchDailyHistory(symbol, days = 120) {
+  const res = await withRetry(() => yf.chart(symbol, {
     period1: new Date(Date.now() - (days * 1.5 + 50) * 864e5), // 移動平均の計算用に少し多めに取る
     interval: '1d',
   }));
@@ -47,6 +47,14 @@ export async function fetchNikkeiHistory(days = 120) {
     i + 1 >= n ? round(bars.slice(i + 1 - n, i + 1).reduce((s, b) => s + b.close, 0) / n) : null;
   return bars.map((b, i) => ({ ...b, ma5: ma(5, i), ma25: ma(25, i) })).slice(-days);
 }
+
+/** 日経平均の日足（直近 days 日）＋移動平均 */
+export function fetchNikkeiHistory(days = 120) {
+  return fetchDailyHistory('^N225', days);
+}
+
+// AI株（米国）のティッカー一覧
+export const AI_US = AI_THEMES.flatMap((t) => t.us.map((u) => ({ ...u, theme: t.name })));
 
 /**
  * 直近の取引日の5分足（土日や朝9時前は、前の取引日の分を返す）
@@ -112,7 +120,7 @@ export function summarizeIntraday({ date, prevClose, bars }) {
 export async function fetchMarketSnapshot() {
   const worldSymbols = WORLD.map((w) => w.symbol);
   const [quotes, history, intraday] = await Promise.all([
-    fetchQuotes([...worldSymbols, ...UNIVERSE.map((u) => u.ticker)]),
+    fetchQuotes([...worldSymbols, ...AI_US.map((a) => a.symbol), ...UNIVERSE.map((u) => u.ticker)]),
     fetchNikkeiHistory(60),
     fetchIntraday('^N225').catch(() => null), // 5分足が取れなくても判断は続ける
   ]);
@@ -146,6 +154,20 @@ export async function fetchMarketSnapshot() {
     };
   }).filter(Boolean);
 
+  // AI株（米国）：日本時間の朝に見ると「前の晩のアメリカ」の結果になる
+  const ai = AI_US.map((a) => {
+    const q = quotes[a.symbol];
+    if (!q || q.regularMarketPrice == null) return null;
+    return {
+      symbol: a.symbol,
+      name: a.name,
+      theme: a.theme,
+      priceUsd: round(q.regularMarketPrice),
+      changePct: round(q.regularMarketChangePercent),
+      usTradeDate: q.regularMarketTime ? new Date(q.regularMarketTime).toLocaleDateString('sv-SE', { timeZone: 'America/New_York' }) : null,
+    };
+  }).filter(Boolean);
+
   const n225 = quotes['^N225'];
   const sorted = [...stocks].filter((s) => s.sector !== 'ETF').sort((a, b) => b.changePct - a.changePct);
 
@@ -164,6 +186,7 @@ export async function fetchMarketSnapshot() {
       intraday: intraday ? summarizeIntraday(intraday) : null,
     },
     world,
+    ai,
     gainers: sorted.slice(0, 10),
     losers: sorted.slice(-10).reverse(),
     stocks,
@@ -176,6 +199,7 @@ if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith
   const snap = await fetchMarketSnapshot();
   console.log('日経平均:', snap.nikkei.price, `(${snap.nikkei.changePct}%)`, '最終取引日:', snap.nikkei.lastTradeDate);
   console.log('世界の指標:', snap.world.map((w) => `${w.name} ${w.price}`).join(' / '));
+  console.log('AI株:', snap.ai.map((a) => `${a.name} ${a.changePct}%（${a.usTradeDate}）`).join(' / '));
   console.log(`取得できた銘柄数: ${snap.stocks.length}`);
   console.log('値上がり上位:', snap.gainers.slice(0, 3).map((s) => `${s.name} ${s.changePct}%`).join(', '));
   console.log('値下がり上位:', snap.losers.slice(0, 3).map((s) => `${s.name} ${s.changePct}%`).join(', '));

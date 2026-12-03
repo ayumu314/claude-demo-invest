@@ -10,7 +10,7 @@ const TIMEOUT_MS = 15 * 60 * 1000;
 export const DECISION_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['outlook', 'market_summary', 'news', 'analysis', 'strategy', 'orders', 'forecast', 'lessons', 'chart_tip', 'next_watch'],
+  required: ['outlook', 'market_summary', 'news', 'us_link', 'analysis', 'strategy', 'orders', 'forecast', 'lessons', 'chart_tip', 'next_watch'],
   properties: {
     forecast: {
       type: 'object',
@@ -53,6 +53,7 @@ export const DECISION_SCHEMA = {
         },
       },
     },
+    us_link: { type: 'string', description: '前の晩の米国株・AI株が今日の日本株にどう影響したかの解説（初心者向け、3〜6文）' },
     analysis: { type: 'string', description: '今日の判断の根拠を解説する読者向けコラム。段落は改行で区切る' },
     strategy: { type: 'string', description: '現在の運用方針（1〜3文）' },
     orders: {
