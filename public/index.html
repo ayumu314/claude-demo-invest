@@ -169,9 +169,16 @@
     <section id="tab-uslink" class="tab">
       <p id="ulWarn" class="warn" role="status" hidden></p>
 
+      <!-- まずはここだけ：3つの答え -->
+      <section class="card ul-sum" id="ul-sum" aria-labelledby="ulSumTitle">
+        <h2 id="ulSumTitle">まずはここだけ</h2>
+        <p class="note">このタブでわかることを3行にまとめました。下のカードは、その根拠です。</p>
+        <dl class="ul-answers" id="ulAnswers"><div><dt>読み込み中…</dt><dd></dd></div></dl>
+      </section>
+
       <section class="card" id="ul-today" aria-labelledby="ulTodayTitle">
-        <h2 id="ulTodayTitle">昨夜のアメリカ → 今日の日経平均</h2>
-        <p class="lead" id="ulStory">読み込み中…</p>
+        <h2 id="ulTodayTitle"><span class="ul-no">1</span>昨夜のアメリカ → 今日の日経平均</h2>
+        <p class="lead" id="ulStory"></p>
         <div class="world" id="ulTiles"></div>
         <p class="note" id="ulTodayNote"></p>
       </section>
@@ -183,24 +190,37 @@
       </section>
 
       <section class="card" id="ul-rate" aria-labelledby="ulRateTitle">
-        <h2 id="ulRateTitle">アメリカと同じ向きに動いた？</h2>
-        <p class="note">前の晩のアメリカが上がった日に、日経平均も上がったか（下がった日も同じ）を数えた割合です。50%なら「コイン投げと同じ＝関係なし」、100%なら「いつも同じ向き」です。</p>
+        <h2 id="ulRateTitle"><span class="ul-no">2</span>ふだんは、どのくらい同じ向き？</h2>
+        <p class="note">前の晩のアメリカが上がった日に、翌日の日経平均も上がったか（下がった日も同じ）を、直近60取引日で数えました。</p>
         <div class="seg" id="ulSeg" role="group" aria-label="比べるアメリカの指数"></div>
-        <div class="ul-rates" id="ulRates"></div>
-        <div class="chart-box"><canvas id="ulRateChart" aria-label="前の晩のアメリカと翌日の日経平均の騰落率"></canvas></div>
-        <p class="note">棒は1日ごとの<span class="t" tabindex="0" data-tip="前の取引日の終値から、何％上がった（下がった）か。">騰落率</span>です。同じ日の2本が同じ側（上か下）にあれば「同じ向き」。</p>
+        <div class="ul-rate-main">
+          <div class="ul-gauge" id="ulGauge"></div>
+          <ol class="ul-points">
+            <li><b>大きい数字を見る</b>50%なら「コイン投げと同じ＝関係なし」。50%より上なら、アメリカにつられやすいということです。</li>
+            <li><b>●の多さを見る</b>下のマスは1日＝1マス。●が多いほど、アメリカと同じ向きに動いた日が多いということです。</li>
+          </ol>
+        </div>
+        <div class="ul-dots" id="ulDots"></div>
+        <p class="ul-readout" id="ulReadout" aria-live="polite">マスにさわると、その日の動きが出ます</p>
+        <details class="more" id="ulBarsMore">
+          <summary>くわしく見る（毎日の上がり下がりのグラフ）</summary>
+          <p class="note">紫が前の晩のアメリカ、オレンジが翌日の日経平均の<span class="t" tabindex="0" data-tip="前の取引日の終値から、何％上がった（下がった）か。">騰落率</span>です。同じ日の2本が同じ側（上か下）にあれば「同じ向き」。</p>
+          <div class="chart-box"><canvas id="ulRateChart" aria-label="前の晩のアメリカと翌日の日経平均の騰落率"></canvas></div>
+        </details>
       </section>
 
       <section class="card" id="ul-compare" aria-labelledby="ulCompareTitle">
-        <h2 id="ulCompareTitle">最近120日の値動き：日経平均 vs S&amp;P500</h2>
-        <p class="note">値段の大きさが違う2つを比べるため、最初の日を100にそろえています。110なら最初から10%上がった、ということです。</p>
+        <h2 id="ulCompareTitle"><span class="ul-no">3</span>最近120日の値動き：日経平均 vs S&amp;P500</h2>
+        <div class="ul-chips" id="ulCompareChips"></div>
+        <p class="ul-point"><b>見るポイント</b>線の<b>形</b>（上がる・下がるタイミング）が似ていれば、つながって動いています。2本の高さの差は気にしなくて大丈夫です。</p>
         <div class="chart-box"><canvas id="ulCompareChart"></canvas></div>
+        <p class="note">値段の大きさが違う2つを比べるため、最初の日を100にそろえています。110なら最初から10%上がった、ということです。</p>
       </section>
 
       <section class="card" id="ul-ai" aria-labelledby="ulAiTitle">
-        <h2 id="ulAiTitle">AI株ウォッチ</h2>
-        <p class="note">アメリカの AI 企業の株と、それにつられて動きやすいと言われる日本の株です。「同じ向き」の割合を見ると、本当につられているかがわかります。</p>
-        <p class="note">実際に数えると、思ったほど同じ向きに動いていない組み合わせもあります。ニュースで「つられやすい」と言われていても、データで確かめるクセをつけましょう。</p>
+        <h2 id="ulAiTitle"><span class="ul-no">4</span>AI株ウォッチ</h2>
+        <p class="note">アメリカの AI 企業の株と、それにつられて動きやすいと言われる日本の株です。</p>
+        <p class="ul-point"><b>見るポイント</b>バーの●が真ん中（50%）より右にあるほど、アメリカの AI 株と同じ向きに動きやすい株です。ニュースで「つられやすい」と言われていても、データで確かめると意外とそうでもないことがあります。</p>
         <div id="ulThemes"></div>
       </section>
 

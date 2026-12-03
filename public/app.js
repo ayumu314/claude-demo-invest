@@ -608,7 +608,12 @@ let ulData = null;
 let ulIndex = '^GSPC';
 let ulRateChart, ulCompareChart;
 const usDay = (d) => `${jpDate(d)}の夜`;
+const md = (d) => `${+d.slice(5, 7)}/${+d.slice(8, 10)}`;
 const moveWord = (n) => (n == null ? '-' : Math.abs(n) < 0.1 ? 'ほぼ横ばい' : n > 0 ? '上昇' : '下落');
+const round2 = (n) => (n == null ? null : Math.round(n * 100) / 100 || 0); // -0.00% を出さない
+/** 同じ向き:'same' / 逆:'diff' / どちらかがほぼ動かず:'flat' */
+const linkKind = (us, jp) => (us == null || jp == null ? null : Math.abs(us) < 0.1 || jp === 0 ? 'flat' : Math.sign(us) === Math.sign(jp) ? 'same' : 'diff');
+const KIND_BADGE = { same: '<span class="ul-badge same">● 同じ向き</span>', diff: '<span class="ul-badge diff">○ 逆の向き</span>', flat: '<span class="ul-badge flat">− 動かず</span>' };
 
 /** 割合をことばにする（50%はコイン投げと同じ。60日くらいだと±8%くらいは偶然でもぶれる） */
 function rateWord(r, short = false) {
@@ -619,13 +624,29 @@ function rateWord(r, short = false) {
   return short ? '逆向きが多い' : '逆に動きやすい';
 }
 
+// まずはここだけ：3つの答え
+function renderUlAnswers(d) {
+  const sp = d.indexes.find((i) => i.symbol === '^GSPC');
+  const p = sp?.latest;
+  const kind = p && linkKind(p.usPct, p.jpPct);
+  const today = !p ? 'データを取得できませんでした'
+    : kind === 'same' ? `昨夜のアメリカと同じ向き。<b>教科書どおり</b>の日です`
+    : kind === 'diff' ? `昨夜のアメリカと<b>逆</b>。アメリカ以外の理由が強かった日です`
+    : `昨夜のアメリカはほぼ動かず。日経平均は<b>日本の理由</b>で動いた日です`;
+  const chips = d.themes.find((t) => t.id === 'chips');
+  const rates = chips?.jp.map((j) => j.stats?.sameRate).filter((r) => r != null) ?? [];
+  const avg = rates.length ? rates.reduce((a, b) => a + b, 0) / rates.length : null;
+  const sr = sp?.stats?.sameRate;
+  $('#ulAnswers').innerHTML = `
+    <div><dt>今日は？</dt><dd>${kind ? KIND_BADGE[kind] : ''}<span>${today}</span></dd></div>
+    <div><dt>ふだんは？</dt><dd><b class="ul-big num">${sr == null ? '-' : `${Math.round(sr)}%`}</b><span>S&amp;P500 と同じ向きに動いた日の割合。<b>${esc(rateWord(sr, true))}</b>です</span></dd></div>
+    <div><dt>AI株は？</dt><dd><b class="ul-big num">${avg == null ? '-' : `${Math.round(avg)}%`}</b><span>${esc(chips?.leader.name ?? 'NVIDIA')} と日本の半導体株が同じ向きに動いた割合（平均）。<b>${esc(rateWord(avg, true))}</b>です</span></dd></div>`;
+}
+
 function ulStory(sp) {
   const p = sp?.latest;
   if (!p) return 'アメリカのデータを取得できませんでした。';
-  const head = `${usDay(p.usDate)}のアメリカ（S&P500）は${moveWord(p.usPct)}（${pct(p.usPct)}）、${jpDate(p.date)}の日経平均は${moveWord(p.jpPct)}（${pct(p.jpPct)}）${sp.latestFinal ? '' : '（取引中の途中経過）'}。`;
-  if (Math.abs(p.usPct) < 0.1) return `${head}アメリカがほとんど動かなかったので、日経平均はアメリカ以外の理由で動いた日です。`;
-  if (Math.sign(p.usPct) === Math.sign(p.jpPct)) return `${head}アメリカと同じ向き。教科書どおりの日です。`;
-  return `${head}アメリカと逆の向き。為替や日本のニュースなど、別の理由が強かった日です。`;
+  return `${usDay(p.usDate)}のアメリカ（S&P500）は${moveWord(p.usPct)}（${pct(p.usPct)}）、${jpDate(p.date)}の日経平均は${moveWord(p.jpPct)}（${pct(p.jpPct)}）${sp.latestFinal ? '' : '（取引中の途中経過）'}。`;
 }
 
 function renderUlToday(d) {
@@ -642,24 +663,72 @@ function renderUlToday(d) {
   $('#ulTodayNote').textContent = 'アメリカの取引は日本時間の朝6時（夏は5時）に終わるので、日本の取引日にはその前の晩のアメリカの結果が効きます。';
 }
 
-function renderUlRate() {
-  const idx = ulData.indexes.find((i) => i.symbol === ulIndex);
-  $('#ulSeg').innerHTML = ulData.indexes.map((i) =>
-    `<button type="button" data-sym="${esc(i.symbol)}" aria-pressed="${i.symbol === ulIndex}">${esc(i.name)}</button>`).join('');
-  document.querySelectorAll('#ulSeg button').forEach((b) => b.addEventListener('click', () => { ulIndex = b.dataset.sym; renderUlRate(); }));
-  const st = idx?.stats;
-  if (!st?.count) {
-    $('#ulRates').innerHTML = '<p class="empty">データを取得できませんでした</p>';
-    ulRateChart?.destroy(); ulRateChart = null;
-    return;
-  }
-  const tile = (label, r, n) => `<div><span>${label}</span><b class="num">${r == null ? '-' : `${Math.round(r)}%`}</b><small>${esc(rateWord(r))}（${n}日）</small></div>`;
-  $('#ulRates').innerHTML = tile(`直近${ulData.days}取引日の全体`, st.sameRate, st.count)
-    + tile(`アメリカが${st.big.threshold}%以上動いた日だけ`, st.big.sameRate, st.big.count);
+/** 半円メーター（SVG）。50%＝コイン投げの目盛り、70%以上＝よく連動の帯 */
+function gaugeSVG(r) {
+  const cx = 100, cy = 106, R = 80;
+  const pt = (v, rad = R) => { const a = Math.PI * (1 - v / 100); return [(cx + rad * Math.cos(a)).toFixed(1), (cy - rad * Math.sin(a)).toFixed(1)]; };
+  const arc = (from, to) => { const [x1, y1] = pt(from), [x2, y2] = pt(to); return `M${x1} ${y1} A${R} ${R} 0 0 1 ${x2} ${y2}`; };
+  const v = Math.max(0, Math.min(100, r ?? 50));
+  const [t1x, t1y] = pt(50, R - 14), [t2x, t2y] = pt(50, R + 14);
+  return `
+  <svg viewBox="0 0 200 128" role="img" aria-label="同じ向きに動いた割合 ${r == null ? '不明' : `${Math.round(r)}%`}">
+    <path d="${arc(0, 100)}" class="g-track"/>
+    <path d="${arc(70, 100)}" class="g-zone"/>
+    <path d="${arc(0, v)}" class="g-value" pathLength="100" style="--len:${v}"/>
+    <line x1="${t1x}" y1="${t1y}" x2="${t2x}" y2="${t2y}" class="g-tick"/>
+    <text x="100" y="12" class="g-label" text-anchor="middle">50%＝コイン投げ</text>
+    <text x="${pt(86, R + 22)[0]}" y="${pt(86, R + 22)[1]}" class="g-label zone" text-anchor="middle">よく連動</text>
+    <g class="g-needle" style="--deg:${(v / 100) * 180}deg"><line x1="${cx - 40}" y1="${cy}" x2="${cx - R + 6}" y2="${cy}"/></g>
+    <text x="100" y="100" class="g-num" text-anchor="middle">${r == null ? '-' : Math.round(r)}<tspan dx="2">%</tspan></text>
+    <text x="20" y="124" class="g-end" text-anchor="middle">0%</text>
+    <text x="180" y="124" class="g-end" text-anchor="middle">100%</text>
+  </svg>
+  <p class="ul-gauge-word">${esc(rateWord(r))}</p>`;
+}
 
+/** 60マスのドット表（月ごとに1行）。最新の途中経過の日は点滅 */
+function renderUlDots(idx) {
+  const items = idx.pairs.map((p) => ({ ...p, kind: linkKind(p.usPct, p.jpPct) }));
+  if (idx.latest && !idx.latestFinal) items.push({ ...idx.latest, kind: linkKind(idx.latest.usPct, idx.latest.jpPct), live: true });
+  // カレンダーのように並べる：縦＝曜日（月〜金）、横＝週。上に月の名前
+  const dayNo = (d) => Date.parse(`${d}T00:00:00Z`) / 864e5;
+  const wd = (d) => new Date(`${d}T00:00:00Z`).getUTCDay(); // 1=月 … 5=金
+  const start = items.length ? dayNo(items[0].date) - (wd(items[0].date) - 1) : 0; // 最初の週の月曜
+  const cells = items.map((p, i) => ({ ...p, i, col: Math.floor((dayNo(p.date) - start) / 7) + 2, row: wd(p.date) + 1 }));
+  const monthHeads = [];
+  for (const c of cells) {
+    const m = +c.date.slice(5, 7);
+    if (!monthHeads.length || monthHeads.at(-1).m !== m) monthHeads.push({ m, col: c.col });
+  }
+  const same = idx.pairs.filter((p) => linkKind(p.usPct, p.jpPct) === 'same').length;
+  $('#ulDots').innerHTML = `
+    <p class="ul-dots-head"><b class="num">${idx.pairs.length}</b>日中 <b class="num">${same}</b>日が <span class="ul-dot same" aria-hidden="true"></span> 同じ向き</p>
+    <div class="ul-cal">
+      ${['月', '火', '水', '木', '金'].map((w, k) => `<span class="ul-wd" style="grid-row:${k + 2}">${w}</span>`).join('')}
+      ${monthHeads.map((h) => `<span class="ul-month" style="grid-column:${h.col} / span 3">${h.m}月</span>`).join('')}
+      ${cells.map((p) => `<button type="button" class="ul-dot ${p.kind}${p.live ? ' live' : ''}" style="grid-column:${p.col};grid-row:${p.row}" data-i="${p.i}" aria-label="${esc(`${md(p.usDate)}夜 ${idx.name} ${pct(p.usPct)} → ${md(p.date)} 日経 ${pct(p.jpPct)}`)}"></button>`).join('')}
+    </div>
+    <p class="ul-legend"><span><span class="ul-dot same"></span>同じ向き</span><span><span class="ul-dot diff"></span>逆の向き</span><span><span class="ul-dot flat"></span>アメリカがほぼ動かず</span>${items.at(-1)?.live ? `<span><span class="ul-dot ${items.at(-1).kind} live"></span>今日（取引中）</span>` : ''}</p>`;
+  const cal = $('#ulDots .ul-cal');
+  cal.scrollLeft = cal.scrollWidth; // 画面がせまいときは、いちばん新しい日が見えるようにする
+  const show = (b) => {
+    const p = items[+b.dataset.i];
+    document.querySelectorAll('#ulDots .ul-dot.on').forEach((x) => x.classList.remove('on'));
+    b.classList.add('on');
+    $('#ulReadout').innerHTML = `${esc(md(p.usDate))}の夜 ${esc(idx.name)} <b class="${signCls(p.usPct)}">${pct(p.usPct)}</b> → ${esc(md(p.date))} 日経平均 <b class="${signCls(p.jpPct)}">${pct(p.jpPct)}</b>${p.live ? '（途中）' : ''}　${KIND_BADGE[p.kind] ?? ''}`;
+  };
+  document.querySelectorAll('#ulDots button.ul-dot').forEach((b) => {
+    b.addEventListener('mouseenter', () => show(b));
+    b.addEventListener('focus', () => show(b));
+    b.addEventListener('click', () => show(b));
+  });
+}
+
+function renderUlBars(idx) {
+  if (!$('#ulBarsMore').open) return; // 閉じているときは描かない（開いたときに描く）
   const pairs = idx.pairs;
   const opts = lineOpts((v) => `${v > 0 ? '+' : ''}${v.toFixed(1)}%`);
-  opts.plugins.tooltip.callbacks.title = (items) => { const p = pairs[items[0].dataIndex]; return `${usDay(p.usDate)}（米）→ ${jpDate(p.date)}（日）`; };
+  opts.plugins.tooltip.callbacks.title = (it) => { const p = pairs[it[0].dataIndex]; return `${usDay(p.usDate)}（米）→ ${jpDate(p.date)}（日）`; };
   opts.scales.x.ticks.maxTicksLimit = 6;
   ulRateChart = replaceChart($('#ulRateChart'), ulRateChart, {
     type: 'bar',
@@ -674,8 +743,58 @@ function renderUlRate() {
   });
 }
 
+function renderUlRate() {
+  const idx = ulData.indexes.find((i) => i.symbol === ulIndex);
+  $('#ulSeg').innerHTML = ulData.indexes.map((i) =>
+    `<button type="button" data-sym="${esc(i.symbol)}" aria-pressed="${i.symbol === ulIndex}">${esc(i.name)}</button>`).join('');
+  document.querySelectorAll('#ulSeg button').forEach((b) => b.addEventListener('click', () => { ulIndex = b.dataset.sym; renderUlRate(); }));
+  $('#ulReadout').textContent = 'マスにさわると、その日の動きが出ます';
+  if (!idx?.stats?.count) {
+    $('#ulGauge').innerHTML = '<p class="empty">データを取得できませんでした</p>';
+    $('#ulDots').innerHTML = '';
+    return;
+  }
+  $('#ulGauge').innerHTML = gaugeSVG(idx.stats.sameRate);
+  // 針と弧を0から動かす（次のフレームで目標の角度にする）
+  const g = $('#ulGauge svg');
+  g.classList.add('start');
+  requestAnimationFrame(() => requestAnimationFrame(() => g.classList.remove('start')));
+  renderUlDots(idx);
+  renderUlBars(idx);
+}
+
+/** 線の最後の値に、丸と数字のラベルを付ける Chart.js プラグイン */
+const endLabels = {
+  id: 'endLabels',
+  afterDatasetsDraw(chart) {
+    const { ctx } = chart;
+    chart.data.datasets.forEach((ds, i) => {
+      const pt = chart.getDatasetMeta(i).data.at(-1);
+      const v = ds.data.at(-1);
+      if (!pt || v == null) return;
+      ctx.save();
+      ctx.fillStyle = ds.borderColor;
+      ctx.beginPath(); ctx.arc(pt.x, pt.y, 4, 0, Math.PI * 2); ctx.fill();
+      ctx.font = `700 12px ${getComputedStyle(document.body).fontFamily}`;
+      ctx.textBaseline = 'middle';
+      ctx.fillText(v.toFixed(0), pt.x + 8, pt.y);
+      ctx.restore();
+    });
+  },
+};
+
 function renderUlCompare(rows) {
-  if (!rows.length) { ulCompareChart?.destroy(); ulCompareChart = null; $('#ulCompareChart').parentElement.hidden = true; return; }
+  if (!rows.length) {
+    ulCompareChart?.destroy(); ulCompareChart = null;
+    $('#ulCompareChart').parentElement.hidden = true;
+    $('#ulCompareChips').innerHTML = '';
+    return;
+  }
+  const last = rows.at(-1);
+  const chip = (cls, name, v) => `<span class="${cls}">${name}<b class="num ${signCls(round2(v - 100))}">${arrow(round2(v - 100))} ${pct(round2(v - 100))}</b></span>`;
+  $('#ulCompareChips').innerHTML = `<span class="ul-chips-label">この120日で</span>${chip('jp', '日経平均', last.jp)}${chip('us', 'S&amp;P500', last.us)}`;
+  const opts = lineOpts((v) => v.toFixed(0));
+  opts.layout = { padding: { right: 30 } };
   ulCompareChart = replaceChart($('#ulCompareChart'), ulCompareChart, {
     type: 'line',
     data: {
@@ -685,34 +804,43 @@ function renderUlCompare(rows) {
         { label: 'S&P500（前の晩）', data: rows.map((r) => r.us), borderColor: css('--us'), backgroundColor: css('--us') },
       ],
     },
-    options: lineOpts((v) => v.toFixed(1)),
+    options: opts,
+    plugins: [endLabels],
   });
 }
 
 function renderUlThemes(d) {
   const nasdaq = d.indexes.find((i) => i.symbol === '^IXIC');
-  const row = (name, note, raw, extra = '') => {
-    const v = raw == null ? null : Math.round(raw * 100) / 100 || 0; // -0.00% を出さない
-    return `
-    <li><div><b>${esc(name)}</b><small>${esc(note)}</small>${extra}</div>
-      <span class="num ${signCls(v)}">${v == null ? '-' : `${arrow(v)} ${pct(v)}`}</span></li>`;
-  };
+  const chg = (raw) => { const v = round2(raw); return `<span class="num ul-chg ${signCls(v)}">${v == null ? '-' : `${arrow(v)} ${pct(v)}`}</span>`; };
+  const usRow = (name, note, v) => `<li><div><b>${esc(name)}</b><small>${esc(note)}</small></div>${chg(v)}</li>`;
+  const meter = (r, leader) => `
+    <div class="ul-meter" role="img" aria-label="${esc(leader)}と同じ向きに動いた割合 ${r == null ? '不明' : `${Math.round(r)}%`}">
+      <span class="ul-meter-track"><span class="ul-meter-mid"></span>${r == null ? '' : `<span class="ul-meter-dot" style="left:${Math.max(0, Math.min(100, r))}%"></span>`}</span>
+      <b class="num">${r == null ? '-' : `${Math.round(r)}%`}</b>
+    </div>`;
   $('#ulThemes').innerHTML = d.themes.map((t) => {
     const us = t.us.length
-      ? t.us.map((u) => row(u.name, u.note, u.changePct)).join('')
-      : row('ナスダック', 'ハイテク・AI企業が多い指数', nasdaq?.latest?.usPct);
+      ? t.us.map((u) => usRow(u.name, u.note, u.changePct)).join('')
+      : usRow('ナスダック', 'ハイテク・AI企業が多い指数', nasdaq?.latest?.usPct);
     const jp = t.jp.map((j) => {
-      const r = j.stats?.sameRate;
-      const extra = `<small class="ul-same">${esc(t.leader.name)}と同じ向き：<b>${r == null ? '-' : `${Math.round(r)}%`}</b>（${esc(rateWord(r, true))}）</small>`;
-      return row(j.name, j.note, j.changePct, extra);
+      const kind = j.latest && linkKind(j.latest.usPct, j.latest.jpPct);
+      return `
+      <li class="ul-jp-row">
+        <div class="ul-jp-top"><div><b>${esc(j.name)}</b><small>${esc(j.note)}</small></div>${chg(j.changePct)}</div>
+        <div class="ul-jp-bottom">
+          <span class="ul-meter-cap">${esc(t.leader.name)}と同じ向き</span>${meter(j.stats?.sameRate, t.leader.name)}
+          <span class="ul-today">今日 ${kind ? KIND_BADGE[kind] : '-'}</span>
+        </div>
+      </li>`;
     }).join('');
     return `
     <div class="ul-theme">
       <h3>${esc(t.name)}</h3>
       <p class="note">${esc(t.why)}</p>
       <div class="ul-cols">
-        <div><h4>アメリカ（前の晩）</h4><ul class="ul-list">${us}</ul></div>
-        <div><h4>つられやすい日本株（今日）</h4><ul class="ul-list">${jp}</ul></div>
+        <div class="ul-side us"><h4>アメリカ（前の晩）</h4><ul class="ul-list">${us}</ul></div>
+        <div class="ul-flow" aria-hidden="true"><span>つられる</span></div>
+        <div class="ul-side jp"><h4>日本株（今日）</h4><ul class="ul-list">${jp}</ul></div>
       </div>
     </div>`;
   }).join('');
@@ -723,6 +851,7 @@ async function loadUsLink() {
   const latest = api('/api/reports/latest').catch(() => null);
   try {
     ulData = await api('/api/us-link');
+    renderUlAnswers(ulData);
     renderUlToday(ulData);
     renderUlRate();
     renderUlCompare(ulData.compare);
@@ -730,6 +859,7 @@ async function loadUsLink() {
   } catch (e) {
     $('#ulWarn').hidden = false;
     $('#ulWarn').textContent = `⚠️ アメリカのデータを読み込めませんでした（${e.message}）。少し待ってから開き直してください。`;
+    $('#ulAnswers').innerHTML = '';
     $('#ulStory').textContent = '';
   }
   const r = await latest;
@@ -739,6 +869,10 @@ async function loadUsLink() {
     $('#ulClaude').innerHTML = prose(r.us_link);
   }
 }
+$('#ulBarsMore').addEventListener('toggle', () => {
+  const idx = ulData?.indexes.find((i) => i.symbol === ulIndex);
+  if (idx?.pairs?.length) renderUlBars(idx);
+});
 
 const loaders = { home: loadHome, reports: loadReports, uslink: loadUsLink, trades: loadTrades, glossary: loadGlossary, guide: loadGuide };
 
