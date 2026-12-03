@@ -11,6 +11,7 @@ import { buildUsLink } from './linkdata.js';
 import { jst } from './time.js';
 import { settlePending, getPendingOrders } from './orders.js';
 import { killRunningClaude } from './claude.js';
+import { newsJob, latestNews, startNewsRefresh } from './news.js';
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -199,6 +200,21 @@ app.post('/api/run', (req, res) => {
 });
 
 app.get('/api/job', (req, res) => res.json(job));
+
+// 今週の出来事（日経平均や米国株を動かしそうな前後1週間の予定とニュース）
+app.get('/api/news', (req, res) => {
+  res.json({ news: latestNews(), job: newsJob, runBusy: job.running });
+});
+
+app.post('/api/news/refresh', (req, res) => {
+  // 毎日の判断の実行中は、その中でニュースも更新するので受け付けない
+  if (job.running) return res.status(409).json({ ok: false, reason: '今日の判断の実行中です。その中でニュースも更新されます' });
+  if (newsJob.running) return res.status(409).json({ ok: false, reason: 'いまニュースを更新中です' });
+  startNewsRefresh();
+  res.status(202).json({ ok: true });
+});
+
+app.get('/api/news/job', (req, res) => res.json(newsJob));
 
 app.use((err, req, res, _next) => {
   console.error(err);

@@ -23,12 +23,13 @@ async function api(path, opts = {}) {
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 
 // ---------- タブ ----------
+function showTab(name) {
+  document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
+  document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.id === `tab-${name}`));
+  loaders[name]?.();
+}
 document.querySelectorAll('.tabs button').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('active', b === btn));
-    document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.id === `tab-${btn.dataset.tab}`));
-    loaders[btn.dataset.tab]?.();
-  });
+  btn.addEventListener('click', () => showTab(btn.dataset.tab));
 });
 
 // ---------- ホーム ----------
@@ -73,32 +74,104 @@ const signed = (n) => `${n > 0 ? '+' : n < 0 ? '−' : '±'}${Math.abs(Math.roun
 
 // ---------- 一番上：総資産とミニグラフ ----------
 let sparkChart;
+let heroCounted = false; // 総資産のカウントアップは最初の1回だけ
+const reduceMotion = () => !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+
+/** 100,000円から今の総資産まで数字を増やしていく（最初の表示のときだけ） */
+function countUp(el, from, to) {
+  const html = (n) => `${Math.round(n).toLocaleString()}<small>円</small>`;
+  if (heroCounted || reduceMotion() || typeof requestAnimationFrame !== 'function' || from === to) {
+    el.innerHTML = html(to);
+    return;
+  }
+  heroCounted = true;
+  const t0 = performance.now();
+  const step = (t) => {
+    const k = Math.min(1, (t - t0) / 1400);
+    el.innerHTML = html(from + (to - from) * (1 - Math.pow(1 - k, 4)));
+    if (k < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+// 株価ボードに出す短い名前
+const TAPE_NAMES = {
+  日経平均株価: '日経平均', '日経平均先物（CME・円建て）': '日経先物CME', ドル円: 'ドル円', NYダウ: 'NYダウ', 'S&P500': 'S&P500',
+  ナスダック総合: 'ナスダック', 'フィラデルフィア半導体株指数(SOX)': 'SOX', 'VIX（恐怖指数）': 'VIX', 米10年国債利回り: '米10年金利', WTI原油先物: 'WTI原油',
+};
+function renderTape(world) {
+  const items = (world ?? []).filter((w) => w.price != null);
+  if (!items.length) { $('#tape').innerHTML = ''; return; }
+  const one = items.map((w) => `<span class="tk"><b>${esc(TAPE_NAMES[w.name] ?? w.name)}</b><span class="num">${w.price.toLocaleString(undefined, { maximumFractionDigits: 2 })}</span>${w.changePct == null ? '' : `<span class="num ${signCls(w.changePct)}">${arrow(w.changePct)}${Math.abs(w.changePct).toFixed(2)}%</span>`}</span>`).join('');
+  // 同じ列を2回並べて、切れ目なく流す（2回目は読み上げない）
+  $('#tape').innerHTML = `<div class="tape-track"><div class="tape-set">${one}</div><div class="tape-set" aria-hidden="true">${one}</div></div>`;
+}
+
 function renderHero(s) {
   const init = s.initialCash;
-  $('#heroTotal').innerHTML = `${Math.round(s.total).toLocaleString()}<small>円</small>`;
+  const started = !!s.startDate;
+  countUp($('#heroTotal'), init, s.total);
   const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Tokyo' });
-  const prev = s.snapshots.filter((x) => x.date < today).at(-1)?.total ?? (s.startDate ? init : null);
+  const prev = s.snapshots.filter((x) => x.date < today).at(-1)?.total ?? (started ? init : null);
   const pill = (label, d, base) => `<span class="pill ${signCls(d)}"><span>${label}</span><b>${signed(d)}（${pct((d / base) * 100)}）</b></span>`;
-  $('#heroChange').innerHTML = !s.startDate
-    ? '<span class="pill"><span>まだ運用前です。右上のボタンで始まります</span></span>'
+  $('#heroChange').innerHTML = !started
+    ? '<span class="pill"><span>まだ運用前です。「今日の判断をしてもらう」で始まります</span></span>'
     : pill('スタートから', s.total - init, init) + (prev != null ? pill('前日比', s.total - prev, prev) : '');
 
-  const pts = [init, ...s.snapshots.map((x) => x.total)];
-  if (s.snapshots.at(-1)?.date !== today && s.startDate) pts.push(s.total);
-  const up = pts.at(-1) >= init;
+  // 右側：日経平均を買って放置していたら
+  const bench = started ? s.benchmark : null;
+  $('#heroBench').innerHTML = bench == null ? '—' : `${Math.round(bench).toLocaleString()}<small>円</small>`;
+  $('#heroBenchChange').innerHTML = bench == null ? '' : pill('スタートから', bench - init, init);
+
+  // 真ん中：どちらが何円リードしているか（綱引きのバー。差1%でバーが20%ずれる）
+  if (bench == null) {
+    $('#heroGap').innerHTML = '<p class="gap-text">スタート前</p>';
+  } else {
+    const diff = s.total - bench;
+    const share = 50 + Math.max(-42, Math.min(42, (diff / bench) * 100 * 20));
+    const lead = diff > 0 ? 'Claude がリード' : diff < 0 ? '日経平均がリード' : '引き分け';
+    $('#heroGap').innerHTML = `
+      <p class="gap-text ${diff > 0 ? 'lead-claude' : diff < 0 ? 'lead-nikkei' : ''}"><b class="num">${Math.abs(Math.round(diff)).toLocaleString()}円</b>${lead}</p>
+      <div class="gap-bar" role="img" aria-label="${lead}（差 ${Math.abs(Math.round(diff)).toLocaleString()}円）"><i style="width:${share.toFixed(1)}%"></i></div>`;
+  }
+
+  const day = s.snapshots.length;
+  $('#heroMeta').textContent = started ? `${jpDate(s.startDate)}スタート　運用${day}日目` : '';
+  renderTape(s.world);
+
+  // 下：2本の線（青＝Claude、オレンジ＝日経平均）
+  const claudePts = [init, ...s.snapshots.map((x) => x.total)];
+  const benchPts = [init, ...s.snapshots.map((x) => x.benchmark ?? null)];
+  if (s.snapshots.at(-1)?.date !== today && started) { claudePts.push(s.total); benchPts.push(s.benchmark); }
+  const last = (arr) => arr.map((_, i) => (i === arr.length - 1 ? 4 : 0));
+  const blue = '#5ab0ff', orange = '#ffa24c';
   sparkChart = replaceChart($('#sparkChart'), sparkChart, {
     type: 'line',
     data: {
-      labels: pts.map((_, i) => i),
+      labels: claudePts.map((_, i) => i),
       datasets: [
-        { data: pts, borderColor: up ? '#7ef0ad' : '#ffa3a3', borderWidth: 2.5, pointRadius: 0, tension: 0.3, fill: { target: { value: init } }, backgroundColor: up ? 'rgba(126,240,173,.15)' : 'rgba(255,163,163,.15)' },
-        { data: pts.map(() => init), borderColor: 'rgba(255,255,255,.35)', borderDash: [3, 3], borderWidth: 1, pointRadius: 0 },
+        {
+          label: 'Claude', data: claudePts, borderColor: blue, borderWidth: 2.5, tension: 0.3,
+          pointRadius: last(claudePts), pointBackgroundColor: blue, pointBorderWidth: 0,
+          fill: { target: { value: init } },
+          backgroundColor: (c) => {
+            const a = c.chart.chartArea;
+            if (!a) return 'rgba(90,176,255,.15)';
+            const g = c.chart.ctx.createLinearGradient(0, a.top, 0, a.bottom);
+            g.addColorStop(0, 'rgba(90,176,255,.28)');
+            g.addColorStop(1, 'rgba(90,176,255,0)');
+            return g;
+          },
+        },
+        { label: '日経平均', data: benchPts, borderColor: orange, borderWidth: 2, tension: 0.3, pointRadius: last(benchPts), pointBackgroundColor: orange, pointBorderWidth: 0 },
+        { data: claudePts.map(() => init), borderColor: 'rgba(160,190,240,.3)', borderDash: [3, 4], borderWidth: 1, pointRadius: 0 },
       ],
     },
     options: {
       responsive: true, maintainAspectRatio: false, animation: false,
+      layout: { padding: { top: 6, right: 6, bottom: 2 } },
       plugins: { legend: { display: false }, tooltip: { enabled: false } },
-      scales: { x: { display: false }, y: { display: false, grace: '10%' } },
+      scales: { x: { display: false }, y: { display: false, grace: '15%' } },
     },
   });
 }
@@ -561,6 +634,7 @@ async function loadHome() {
     renderNikkei().catch(console.error);
     renderForecast().catch(console.error);
     renderIntraday().catch(console.error);
+    loadHomeNews().catch(console.error);
   } catch (e) {
     $('#matchStory').textContent = `データを読み込めませんでした（${e.message}）。サーバーが動いているか確認して、ページを再読み込みしてください。`;
   }
@@ -868,7 +942,127 @@ $('#ulBarsMore').addEventListener('toggle', () => {
   if (idx?.pairs?.length) renderUlBars(idx);
 });
 
-const loaders = { home: loadHome, reports: loadReports, uslink: loadUsLink, trades: loadTrades, glossary: loadGlossary, guide: loadGuide };
+// ---------- 今週の出来事（ニュース） ----------
+const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
+const nwDay = (d) => `${+d.slice(5, 7)}/${+d.slice(8, 10)}(${WEEK[new Date(`${d}T00:00:00Z`).getUTCDay()]})`;
+const NW_DIR = { 上がりやすい: ['up', '↑'], 下がりやすい: ['down', '↓'], 結果しだい: ['', '↕'] };
+const nwStars = (n) => '★'.repeat(n) + '☆'.repeat(3 - n);
+const nwUpdated = (iso) => {
+  const d = new Date(iso);
+  return `${d.getMonth() + 1}月${d.getDate()}日 ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} 更新`;
+};
+
+/** ホームの一番上：重要なものから最大5件、日付順に1行ずつ */
+function renderHomeNews(news) {
+  if (!news?.events?.length) {
+    $('#nwHomeHeadline').textContent = 'まだありません。「ニュース」タブの「ニュースを更新」を押すと、今週の予定と出来事を Claude が調べます。';
+    $('#nwHomeRows').innerHTML = '';
+    $('#nwHomeNote').textContent = '';
+    return;
+  }
+  const top = [...news.events].sort((a, b) => b.importance - a.importance).slice(0, 5)
+    .sort((a, b) => `${a.date} ${a.time || '99:99'}`.localeCompare(`${b.date} ${b.time || '99:99'}`));
+  $('#nwHomeHeadline').textContent = news.headline || '';
+  $('#nwHomeRows').innerHTML = top.map((e) => {
+    const [cls, ar] = NW_DIR[e.direction] ?? NW_DIR.結果しだい;
+    return `<li class="${e.kind === '起きた' ? 'past' : ''}">
+      <span class="nw-day num">${nwDay(e.date)}${e.time ? ` <small>${esc(e.time)}</small>` : ''}</span>
+      <span class="nw-kind">${esc(e.kind)}</span>
+      <span class="nw-title">${esc(e.title)}</span>
+      <span class="nw-dir ${cls}" title="日経平均への影響">${ar} ${esc(e.direction)}</span>
+    </li>`;
+  }).join('');
+  $('#nwHomeNote').textContent = `${nwUpdated(news.created_at)}　・全${news.events.length}件`;
+}
+
+function nwItem(e) {
+  const [cls, ar] = NW_DIR[e.direction] ?? NW_DIR.結果しだい;
+  const url = safeUrl(e.url);
+  return `<article class="nw-item ${e.kind === '起きた' ? 'past' : ''}">
+    <div class="nw-meta">
+      <span class="nw-day num">${nwDay(e.date)}${e.time ? ` ${esc(e.time)}` : ''}</span>
+      <span class="badge">${esc(e.category)}</span>
+      <span class="nw-stars" aria-label="重要度${e.importance}">${nwStars(e.importance)}</span>
+    </div>
+    <h3>${esc(e.title)}</h3>
+    ${e.what ? `<p>${esc(e.what)}</p>` : ''}
+    <div class="nw-impact"><b>株への関わり</b>${esc(e.impact)}</div>
+    <div class="nw-foot">
+      <span class="nw-dir ${cls}">日経平均 ${ar} ${esc(e.direction)}</span>
+      ${(e.affects ?? []).map((a) => `<span class="nw-aff">${esc(a)}</span>`).join('')}
+      ${url ? `<a href="${url}" target="_blank" rel="noopener">出典</a>` : ''}
+    </div>
+  </article>`;
+}
+
+function renderNews(d) {
+  const news = d?.news;
+  $('#nwHeadline').textContent = news?.headline ?? '';
+  $('#nwUpdated').textContent = news ? nwUpdated(news.created_at) : '';
+  const events = news?.events ?? [];
+  const upcoming = events.filter((e) => e.kind === '予定');
+  const past = events.filter((e) => e.kind !== '予定').reverse(); // 新しい順
+  const empty = (msg) => `<p class="empty">${msg}</p>`;
+  const none = news ? null : '「ニュースを更新」を押すと、今週の予定と出来事を Claude が調べます（2〜3分）';
+  $('#nwUpcoming').innerHTML = upcoming.length ? upcoming.map(nwItem).join('') : empty(none ?? '予定は見つかりませんでした');
+  $('#nwPast').innerHTML = past.length ? past.map(nwItem).join('') : empty(none ?? '大きな出来事は見つかりませんでした');
+  renderNewsJob(d?.job, d?.runBusy);
+}
+
+function renderNewsJob(j, runBusy) {
+  const running = j?.running;
+  $('#nwRefresh').disabled = !!(running || runBusy);
+  $('#nwRefresh').textContent = running ? '更新中…' : runBusy ? '今日の判断の実行中' : 'ニュースを更新';
+  $('#nwProgress').hidden = !running && !j?.error;
+  if (running || j?.error) {
+    $('#nwStage').textContent = j.error ? `エラー: ${j.error}（もう一度押せます）` : j.stage;
+    $('#nwLog').innerHTML = j.logs.map((l) => `<li>${esc(l.msg)}</li>`).join('');
+    $('#nwProgress .spinner').style.display = running ? '' : 'none';
+  }
+}
+
+let nwPolling = null;
+function pollNews() {
+  if (nwPolling) return;
+  nwPolling = setInterval(async () => {
+    let j;
+    try { j = await api('/api/news/job'); } catch { return; }
+    renderNewsJob(j);
+    if (!j.running) {
+      clearInterval(nwPolling);
+      nwPolling = null;
+      loadNews();
+      loadHomeNews().catch(console.error);
+    }
+  }, 2000);
+}
+
+async function loadHomeNews() {
+  const d = await api('/api/news');
+  renderHomeNews(d?.news);
+  if (d?.job?.running) pollNews();
+}
+
+async function loadNews() {
+  const d = await api('/api/news');
+  renderNews(d);
+  if (d?.job?.running) pollNews();
+}
+
+$('#nwMore').addEventListener('click', () => showTab('news'));
+$('#nwRefresh').addEventListener('click', async () => {
+  if (!confirm('今週の出来事を Claude に調べてもらいますか？\n（2〜3分かかります・Claude の利用量を使います）')) return;
+  $('#nwRefresh').disabled = true;
+  try {
+    const r = await api('/api/news/refresh', { method: 'POST' });
+    if (!r.ok) { alert(r.reason ?? r.error); loadNews(); return; }
+  } catch (e) {
+    console.error(e);
+  }
+  pollNews();
+});
+
+const loaders = { home: loadHome, news: loadNews, reports: loadReports, uslink: loadUsLink, trades: loadTrades, glossary: loadGlossary, guide: loadGuide };
 
 // ダークモード切替時にグラフの色を更新
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {

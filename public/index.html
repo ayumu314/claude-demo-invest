@@ -24,20 +24,33 @@
       </div>
     </div>
 
-    <!-- 総資産（アプリの一番上に出す数字） -->
+    <!-- 一番上：Claude vs 日経平均の対戦スコアボード -->
+    <p class="hero-meta" id="heroMeta"></p>
     <section class="hero" aria-labelledby="heroLabel">
-      <div class="hero-text">
-        <p class="hero-label" id="heroLabel">Claude の総資産</p>
-        <p class="hero-value num" id="heroTotal">—</p>
-        <p class="hero-change" id="heroChange"></p>
+      <div class="duel">
+        <div class="duel-side duel-claude">
+          <p class="duel-who" id="heroLabel">Claude の総資産</p>
+          <p class="hero-value num" id="heroTotal">—</p>
+          <p class="hero-change" id="heroChange"></p>
+        </div>
+        <div class="duel-gap" id="heroGap"></div>
+        <div class="duel-side duel-nikkei">
+          <p class="duel-who">日経平均を買って放置していたら</p>
+          <p class="bench-value num" id="heroBench">—</p>
+          <p class="bench-change" id="heroBenchChange"></p>
+        </div>
       </div>
-      <div class="hero-spark"><canvas id="sparkChart" aria-label="総資産の推移"></canvas></div>
+      <div class="hero-spark"><canvas id="sparkChart" aria-label="Claude と日経平均の資産の推移"></canvas></div>
     </section>
+
+    <!-- 世界の指標が流れる株価ボード -->
+    <div class="tape" id="tape" role="region" aria-label="世界の指標"></div>
   </header>
 
   <nav class="tabs" role="tablist" aria-label="画面の切り替え">
     <div class="nav-brand"><span class="logo" aria-hidden="true">C</span><b>Claude デモ投資</b></div>
     <button data-tab="home" class="active"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span>ホーム</span></button>
+    <button data-tab="news"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M7 14h4M7 17h7"/></svg><span>ニュース</span></button>
     <button data-tab="reports"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 16h7"/></svg><span>レポート</span></button>
     <button data-tab="uslink"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg><span>米国・AI株</span></button>
     <button data-tab="trades"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h13l-3-3M20 16H7l3 3"/></svg><span>売買の記録</span></button>
@@ -58,6 +71,17 @@
     <section id="tab-home" class="tab active">
       <p id="chartWarn" class="warn" role="status" hidden>グラフを表示できません。数字と文章は見られます。</p>
       <p id="priceWarn" class="warn" hidden></p>
+
+      <!-- 今週の出来事（ホームの一番上でパッと見る。くわしくはニュースタブ） -->
+      <section class="card nw-home" id="sec-news" aria-labelledby="nwHomeTitle">
+        <div class="nw-head">
+          <h2 id="nwHomeTitle">今週の出来事</h2>
+          <button type="button" class="nw-link" id="nwMore">すべて見る →</button>
+        </div>
+        <p class="nw-headline" id="nwHomeHeadline">読み込み中…</p>
+        <ul class="nw-rows" id="nwHomeRows"></ul>
+        <p class="note" id="nwHomeNote"></p>
+      </section>
 
       <!-- Claude vs 日経平均 -->
       <section class="card" id="match" aria-labelledby="matchTitle">
@@ -236,6 +260,33 @@
     </section>
 
     <!-- 売買履歴 -->
+    <!-- ニュース（今週の出来事） -->
+    <section id="tab-news" class="tab">
+      <section class="card nw-top" aria-labelledby="nwTitle">
+        <div class="nw-head">
+          <h2 id="nwTitle">今週の出来事と、株への関わり</h2>
+          <button type="button" class="nw-btn" id="nwRefresh">ニュースを更新</button>
+        </div>
+        <p class="nw-headline" id="nwHeadline"></p>
+        <p class="note" id="nwUpdated"></p>
+        <div class="nw-progress" id="nwProgress" role="status" hidden>
+          <div class="spinner" aria-hidden="true"></div>
+          <div><strong id="nwStage">準備中…</strong><ul id="nwLog"></ul></div>
+        </div>
+        <p class="note">日経平均や S&amp;P500 を動かしそうな、前後1週間の<b>予定</b>と<b>起きたこと</b>を Claude が調べてまとめます。日付と時刻は日本時間です。<b>突発的なニュースは、起きたあとにしか載りません。</b>出典リンクで元の記事も確かめてください。</p>
+      </section>
+
+      <section class="card" aria-labelledby="nwUpcomingTitle">
+        <h2 id="nwUpcomingTitle">これからの予定</h2>
+        <div id="nwUpcoming"></div>
+      </section>
+
+      <section class="card" aria-labelledby="nwPastTitle">
+        <h2 id="nwPastTitle">最近起きたこと</h2>
+        <div id="nwPast"></div>
+      </section>
+    </section>
+
     <section id="tab-trades" class="tab">
       <div class="card"><h2>売買の記録</h2><p class="note">Claude が今までに出した注文の全部です。理由も一緒に残っています。</p><div id="trades"></div></div>
     </section>

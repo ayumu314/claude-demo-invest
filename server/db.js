@@ -87,6 +87,14 @@ db.exec(`
     close REAL NOT NULL
   );
 
+  -- 今週の出来事（ニュースを更新するたびに1行。最新の1行を画面に出す）
+  CREATE TABLE IF NOT EXISTS news_briefs (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at  TEXT NOT NULL,         -- ISO
+    headline    TEXT,
+    events_json TEXT NOT NULL          -- [{date, time, kind, category, title, what, impact, affects, direction, importance, url}]
+  );
+
   -- 用語集（毎日の解説が貯まっていく）
   CREATE TABLE IF NOT EXISTS glossary (
     term        TEXT PRIMARY KEY,

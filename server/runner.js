@@ -8,6 +8,7 @@ import { jst } from './time.js';
 import { isTradingDay, prevTradingDay, sessionPhase, fillTimeFor } from './calendar.js';
 import { placeOrders, settlePending, getPendingOrders } from './orders.js';
 import { evaluateForecasts, withTargetDates } from './forecast.js';
+import { newsForRun, newsForClaude } from './news.js';
 
 /** DB の予測を読み込む（古い順） */
 export function loadForecasts() {
@@ -73,6 +74,11 @@ async function run(today) {
   // 米国株・AI株とのつながり（過去60取引日の統計）。取れなくても判断は続ける
   const usLink = await fetchNikkeiHistory(130).then((h) => buildUsLink(h)).then(linkForClaude).catch((e) => {
     log(`⚠️ 米国株とのつながりのデータを取得できませんでした（${e.message}）。なしで続けます`);
+    return null;
+  });
+  // 今週の出来事（予定とニュース）。取れなくても判断は続ける
+  const news = await newsForRun(log).catch((e) => {
+    log(`⚠️ 今週の出来事を取得できませんでした（${e.message}）。なしで続けます`);
     return null;
   });
 
@@ -149,6 +155,7 @@ async function run(today) {
     WORLD: JSON.stringify(market.world),
     AI_STOCKS: JSON.stringify(market.ai),
     US_LINK: usLink ? JSON.stringify(usLink, null, 1) : '（今日は取得できませんでした）',
+    EVENTS: news ? JSON.stringify(newsForClaude(news), null, 1) : '（今日は取得できませんでした）',
     STOCKS: market.stocks.map((s) => JSON.stringify(s)).join('\n'),
   });
 

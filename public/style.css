@@ -59,7 +59,21 @@ h1, h2, h3 { line-height: 1.4; }
 .num, td.num, .race-val, .wallet-legend b { font-family: var(--num); font-variant-numeric: tabular-nums; }
 
 /* ---------- 上の帯 ---------- */
-.appbar { background: linear-gradient(180deg, var(--band), var(--band-2)); color: var(--on-band); padding-bottom: 56px; }
+.appbar {
+  --hud: #061230;          /* 帯の地色（ライト・ダークとも同じ） */
+  --hud-line: rgb(120 170 255 / .07);
+  --hud-ink: #eaf2ff;
+  --hud-dim: #8da2c8;
+  --hud-claude: #5ab0ff;   /* 青＝Claude（グラフの線と同じ） */
+  --hud-nikkei: #ffa24c;   /* オレンジ＝日経平均 */
+  --hud-up: #5be49b;
+  --hud-down: #ff7a7a;
+  color: var(--hud-ink); padding-bottom: 56px; position: relative; overflow: hidden;
+  background:
+    linear-gradient(var(--hud-line) 1px, transparent 1px) 0 0 / 100% 28px,
+    linear-gradient(90deg, var(--hud-line) 1px, transparent 1px) 0 0 / 28px 100%,
+    radial-gradient(120% 90% at 18% 0%, #10295c 0%, var(--hud) 62%);
+}
 .appbar-inner {
   display: flex; flex-wrap: wrap; gap: 14px 24px; align-items: center; justify-content: space-between;
   max-width: 1040px; margin: 0 auto; padding: 18px 20px 0;
@@ -80,21 +94,81 @@ h1, h2, h3 { line-height: 1.4; }
 .run-btn:disabled { background: rgb(255 255 255 / .18); color: var(--on-band-2); cursor: not-allowed; }
 .hint { margin: 4px 0 0; font-size: .76rem; color: var(--on-band-2); }
 
-.hero {
-  max-width: 1040px; margin: 0 auto; padding: 22px 20px 0;
-  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 340px); gap: 12px 32px; align-items: end;
-}
+.hero, .hero-meta, .tape { max-width: 1040px; margin-left: auto; margin-right: auto; }
+.hero { padding: 18px 20px 0; }
 .hero p { margin: 0; }
-.hero-label { color: var(--on-band-2); font-size: .85rem; }
-.hero-value { font-size: clamp(2.4rem, 7vw, 3.4rem); font-weight: 700; letter-spacing: -.02em; line-height: 1.15; }
-.hero-value small { font-size: .45em; font-weight: 600; margin-left: 4px; }
-.hero-change { display: flex; flex-wrap: wrap; gap: 6px 10px; margin-top: 8px !important; font-size: .9rem; }
-.pill { display: inline-flex; gap: 6px; align-items: baseline; padding: 2px 12px; border-radius: 999px; background: rgb(255 255 255 / .12); }
-.pill b { font-family: var(--num); font-variant-numeric: tabular-nums; }
-.pill.up b { color: #7ef0ad; }
-.pill.down b { color: #ffa3a3; }
-.pill span { color: var(--on-band-2); font-size: .8rem; }
-.hero-spark { position: relative; height: 90px; }
+.hero-meta { margin-top: 14px; margin-bottom: 0; padding: 0 20px; color: var(--hud-dim); font-size: .8rem; letter-spacing: .04em; }
+.hero-meta:empty { display: none; }
+
+/* 対戦スコアボード：左に Claude、真ん中に差、右に日経平均 */
+.duel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.duel-who { display: flex; align-items: center; gap: 8px; color: var(--hud-dim); font-size: .84rem; font-weight: 600; }
+.duel-who::before { content: ""; width: 14px; height: 3px; border-radius: 2px; background: var(--side); flex: none; }
+.duel-claude { --side: var(--hud-claude); }
+.duel-nikkei { --side: var(--hud-nikkei); }
+.hero-value {
+  font-family: var(--num); font-variant-numeric: tabular-nums; font-weight: 200;
+  font-size: clamp(2.8rem, 12vw, 4.4rem); letter-spacing: -.03em; line-height: 1.05; white-space: nowrap;
+  text-shadow: 0 0 24px rgb(90 176 255 / .3);
+}
+.hero-value small, .bench-value small { font-size: .32em; font-weight: 500; letter-spacing: 0; margin-left: 6px; color: var(--hud-dim); text-shadow: none; }
+.bench-value { font-family: var(--num); font-variant-numeric: tabular-nums; font-weight: 300; font-size: clamp(1.6rem, 5vw, 2.1rem); letter-spacing: -.02em; line-height: 1.1; white-space: nowrap; }
+.hero-change, .bench-change { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 4px !important; font-size: .84rem; }
+.pill { display: inline-flex; gap: 8px; align-items: baseline; }
+.pill > * { white-space: nowrap; }
+.pill span { color: var(--hud-dim); font-size: .78rem; }
+.pill b { font-family: var(--num); font-variant-numeric: tabular-nums; font-weight: 600; }
+.pill.up b { color: var(--hud-up); }
+.pill.down b { color: var(--hud-down); }
+
+/* 差の綱引きバー：青が長いほど Claude がリード */
+.duel-gap { align-self: center; }
+.gap-text { display: flex; align-items: baseline; gap: 10px; font-size: .82rem; color: var(--hud-dim); font-weight: 600; }
+.gap-text b { font-size: 1.15rem; font-weight: 600; color: var(--hud-ink); }
+.gap-text.lead-claude b { color: var(--hud-claude); }
+.gap-text.lead-nikkei b { color: var(--hud-nikkei); }
+.gap-bar { position: relative; height: 6px; margin-top: 8px; border-radius: 3px; background: var(--hud-nikkei); box-shadow: 0 0 14px rgb(255 162 76 / .25); }
+.gap-bar i { position: absolute; inset: 0 auto 0 0; border-radius: 3px 0 0 3px; background: var(--hud-claude); box-shadow: 0 0 14px rgb(90 176 255 / .45); }
+.gap-bar i::after { content: ""; position: absolute; right: -2px; top: -5px; width: 4px; height: 16px; border-radius: 2px; background: var(--hud-ink); }
+.gap-bar::before { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: rgb(234 242 255 / .35); } /* 真ん中＝引き分け */
+
+.hero-spark { position: relative; height: 64px; margin-top: 12px; }
+
+/* 世界の指標が流れる株価ボード（電光掲示板） */
+.tape {
+  margin-top: 16px; overflow: hidden; border-block: 1px solid rgb(120 170 255 / .18); background: rgb(3 9 26 / .55);
+  mask-image: linear-gradient(90deg, transparent, #000 4%, #000 96%, transparent);
+}
+.tape:empty { display: none; }
+.tape-track { display: flex; width: max-content; }
+.tape-set { display: flex; }
+.tk { display: inline-flex; align-items: baseline; gap: 8px; padding: 7px 28px 7px 0; font-size: .82rem; white-space: nowrap; }
+.tk b { font-weight: 600; color: var(--hud-dim); }
+.tk .num { font-family: var(--num); font-variant-numeric: tabular-nums; }
+.tk .up { color: var(--hud-up); }
+.tk .down { color: var(--hud-down); }
+@media (prefers-reduced-motion: no-preference) {
+  .tape-track { animation: tape 70s linear infinite; }
+  .tape:hover .tape-track, .tape:focus-within .tape-track { animation-play-state: paused; }
+}
+@keyframes tape { to { transform: translateX(-50%); } }
+@media (prefers-reduced-motion: reduce) {
+  .tape { overflow-x: auto; }
+  .tape-set[aria-hidden] { display: none; }
+}
+
+/* 少し広い画面：横に並べて対決させる */
+@media (min-width: 721px) {
+  .duel { container-type: inline-size; }
+  .duel { grid-template-columns: auto minmax(140px, 1fr) auto; gap: 24px; align-items: end; }
+  /* 帯の幅に合わせて、3つが横に並ぶ大きさにする */
+  .hero-value { font-size: clamp(2.4rem, calc((100cqi - 420px) / 4.2), 4.4rem); }
+  .duel-gap { align-self: end; padding-bottom: 10px; }
+  .gap-text { justify-content: center; flex-direction: column; align-items: center; gap: 0; }
+  .duel-nikkei { text-align: right; }
+  .duel-nikkei .duel-who, .duel-nikkei .bench-change { justify-content: flex-end; }
+  .duel-nikkei .duel-who { flex-direction: row-reverse; }
+}
 
 /* ---------- タブ ---------- */
 .tabs {
@@ -285,8 +359,9 @@ tr.pending { background: var(--warn); }
   .appbar { padding-bottom: 20px; }
   .run-box { text-align: left; width: 100%; }
   .run-btn { width: 100%; }
-  .hero { grid-template-columns: 1fr; }
-  .hero-spark { height: 70px; }
+  .hero { padding-top: 14px; }
+  .hero-spark { height: 72px; }
+  .hero-meta { margin-top: 10px; }
   /* タブバーを画面の下に固定 */
   .tabs {
     position: fixed; left: 0; right: 0; bottom: 0; margin: 0; border-radius: 0; padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
@@ -295,7 +370,7 @@ tr.pending { background: var(--warn); }
   .tabs button { flex-direction: column; gap: 2px; padding: 6px 2px; font-size: .66rem; min-width: 0; }
   .tabs button.active { background: transparent; }
   .tabs svg { width: 22px; height: 22px; }
-  .tab-long { display: none; } /* 6つのタブが入るよう、スマホでは短くする */
+  .tab-long { display: none; } /* 7つのタブが入るよう、スマホでは短くする */
   main { padding: 14px 12px 24px; }
   .progress { margin: 14px 12px 0; }
   .foot { padding-bottom: 96px; }
@@ -482,12 +557,15 @@ tr.pending { background: var(--warn); }
   .nav-brand .logo { background: var(--band); color: #fff; width: 34px; height: 34px; }
 
   /* 上の帯：総資産（左）と実行ボタン（右） */
-  .appbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 32px; padding: 28px 40px 32px; }
+  .appbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'meta run' 'duel run' 'spark spark' 'tape tape'; gap: 0 40px; padding: 18px 40px 0; }
   .appbar-inner { display: contents; }
   .appbar .brand { display: none; }
-  .run-box { grid-column: 2; grid-row: 1; align-self: start; }
-  .hero { grid-column: 1; grid-row: 1; max-width: none; margin: 0; padding: 0; grid-template-columns: minmax(0, 1fr) minmax(0, 480px); }
-  .hero-spark { height: 110px; }
+  .run-box { grid-area: run; align-self: start; max-width: 280px; } /* 説明文が長い日も、総資産の欄を押しつぶさない */
+  .hero-meta { grid-area: meta; align-self: center; margin: 0; padding: 0; max-width: none; }
+  .hero { display: contents; }
+  .duel { grid-area: duel; margin-top: 6px; }
+  .hero-spark { grid-area: spark; height: 64px; }
+  .tape { grid-area: tape; max-width: none; margin: 14px -40px 0; }
 
   .progress { max-width: none; margin: 20px 40px 0; }
   main { max-width: 1680px; width: 100%; padding: 24px 40px 32px; }
@@ -513,3 +591,46 @@ tr.pending { background: var(--warn); }
   .report-layout { grid-template-columns: 260px minmax(0, 1fr); }
   .report section { max-width: 52em; }
 }
+
+/* ---------- 今週の出来事（ニュース） ---------- */
+.nw-head { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; }
+.nw-head h2 { margin: 0; }
+.nw-link { background: none; border: 0; padding: 4px 0; color: var(--claude); font: 700 .88rem var(--sans); cursor: pointer; }
+.nw-btn { background: var(--claude); color: #fff; border: 0; border-radius: 999px; padding: 8px 18px; font: 700 .88rem var(--sans); cursor: pointer; }
+.nw-btn:disabled { background: var(--soft); color: var(--ink-2); cursor: not-allowed; }
+.nw-headline { margin: 10px 0 12px; font-size: .95rem; }
+.nw-home { border-top: 4px solid var(--claude); }
+.nw-rows { list-style: none; margin: 0 0 8px; padding: 0; }
+.nw-rows li {
+  display: grid; grid-template-columns: 6.6em 3.4em minmax(0, 1fr) auto; gap: 2px 10px; align-items: baseline;
+  padding: 8px 0; border-bottom: 1px solid var(--rule); font-size: .9rem;
+}
+.nw-rows li:last-child { border-bottom: 0; }
+.nw-day { font-weight: 700; white-space: nowrap; }
+.nw-day small { color: var(--ink-2); font-weight: 600; }
+.nw-kind { font-size: .72rem; font-weight: 700; text-align: center; border-radius: 6px; padding: 1px 0; background: color-mix(in srgb, var(--claude) 14%, transparent); color: var(--claude); }
+.past .nw-kind { background: var(--soft); color: var(--ink-2); }
+.nw-title { font-weight: 600; min-width: 0; }
+.nw-dir { font-size: .8rem; font-weight: 700; white-space: nowrap; color: var(--ink-2); }
+.nw-dir.up { color: var(--up); }
+.nw-dir.down { color: var(--down); }
+.nw-progress { display: flex; gap: 14px; background: var(--warn); border-radius: 12px; padding: 12px 16px; margin: 0 0 12px; }
+.nw-progress[hidden] { display: none; }
+.nw-progress ul { margin: 6px 0 0; padding-left: 18px; font-size: .85rem; color: var(--ink-2); max-height: 160px; overflow: auto; }
+.nw-item { padding: 14px 0; border-bottom: 1px solid var(--rule); }
+.nw-item:last-child { border-bottom: 0; }
+.nw-item h3 { margin: 4px 0; font-size: 1rem; }
+.nw-item p { margin: 0 0 8px; font-size: .9rem; }
+.nw-meta { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: .85rem; }
+.nw-stars { color: var(--nikkei); letter-spacing: 1px; font-size: .8rem; }
+.nw-impact { padding: 10px 14px; border-radius: 12px; background: var(--soft); border-left: 3px solid var(--claude); font-size: .9rem; margin-bottom: 8px; }
+.nw-impact b { display: block; font-size: .74rem; color: var(--claude); letter-spacing: .04em; }
+.nw-foot { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; font-size: .8rem; }
+.nw-aff { background: var(--soft); border-radius: 8px; padding: 1px 9px; }
+.nw-foot a { margin-left: auto; font-weight: 700; }
+@media (max-width: 720px) {
+  .nw-rows li { grid-template-columns: 5.4em minmax(0, 1fr); }
+  .nw-rows .nw-kind { display: none; }
+  .nw-rows .nw-dir { grid-column: 2; }
+}
+.past .nw-day { color: var(--ink-2); }

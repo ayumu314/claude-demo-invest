@@ -86,8 +86,41 @@ export const DECISION_SCHEMA = {
   },
 };
 
-export function buildPrompt(vars) {
-  return PROMPT_TEMPLATE.replace(/\{\{(\w+)\}\}/g, (_, k) => (vars[k] ?? `{{${k}}}`));
+// 「今週の出来事」の JSON の形（ニュース専用の呼び出しで使う）
+export const NEWS_CATEGORIES = ['経済指標', '中央銀行', '決算', '企業', '政治・地政学', 'その他'];
+export const NEWS_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['headline', 'events'],
+  properties: {
+    headline: { type: 'string', description: '今週の相場の注目点を2〜3文で（初心者向け）' },
+    events: {
+      type: 'array',
+      maxItems: 15,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['date', 'kind', 'category', 'title', 'what', 'impact', 'affects', 'direction', 'importance', 'url'],
+        properties: {
+          date: { type: 'string', description: 'YYYY-MM-DD（日本時間）' },
+          time: { type: 'string', description: 'HH:MM（日本時間）。わからなければ空文字' },
+          kind: { type: 'string', enum: ['予定', '起きた'] },
+          category: { type: 'string', enum: NEWS_CATEGORIES },
+          title: { type: 'string', description: '短い見出し（30字くらいまで）' },
+          what: { type: 'string', description: '何が起きる／起きたか（1〜2文）' },
+          impact: { type: 'string', description: '株にどう関わるか。「A → B → 日経平均」の流れで、初心者向けに2〜4文' },
+          affects: { type: 'array', maxItems: 5, items: { type: 'string' }, description: '影響しそうな指数・為替・銘柄（例: 日経平均, S&P500, ナスダック, SOX, ドル円, アドバンテスト）' },
+          direction: { type: 'string', enum: ['上がりやすい', '下がりやすい', '結果しだい'], description: '日経平均への影響の向き' },
+          importance: { type: 'integer', minimum: 1, maximum: 3, description: '3が一番重要' },
+          url: { type: 'string', description: '出典 URL（必須）' },
+        },
+      },
+    },
+  },
+};
+
+export function buildPrompt(vars, template = PROMPT_TEMPLATE) {
+  return template.replace(/\{\{(\w+)\}\}/g, (_, k) => (vars[k] ?? `{{${k}}}`));
 }
 
 /**
@@ -105,14 +138,14 @@ export function killRunningClaude() {
 const TRANSIENT = /ECONNRESET|ETIMEDOUT|ECONNREFUSED|EAI_AGAIN|socket hang up|Connection (dropped|error)|overloaded|529|50[234]|rate.?limit|timed? ?out/i;
 const MAX_ATTEMPTS = 3;
 
-export async function askClaude(prompt, onProgress = () => {}) {
+export async function askClaude(prompt, onProgress = () => {}, { schema = DECISION_SCHEMA } = {}) {
   // CLAUDE_MODEL 環境変数でモデルを指定できる（未指定なら Claude Code の既定モデル）
   let model = process.env.CLAUDE_MODEL || null;
   let switchedModel = false;
 
   for (let attempt = 1; ; attempt++) {
     try {
-      return await runClaudeOnce(prompt, onProgress, model);
+      return await runClaudeOnce(prompt, onProgress, model, schema);
     } catch (e) {
       // まれに安全フィルターが普通の内容を誤検知することがあるので、その場合だけ別モデルで1回やり直す
       if (/safeguards flagged/i.test(e.message) && !switchedModel && model !== 'sonnet') {
@@ -133,7 +166,7 @@ export async function askClaude(prompt, onProgress = () => {}) {
   }
 }
 
-function runClaudeOnce(prompt, onProgress, model) {
+function runClaudeOnce(prompt, onProgress, model, schema) {
   return new Promise((resolve, reject) => {
     const args = [
       '-p',
@@ -143,7 +176,7 @@ function runClaudeOnce(prompt, onProgress, model) {
       '--allowedTools', 'WebSearch,WebFetch',
       '--strict-mcp-config',                     // 外部の MCP サーバーは読み込まない
       '--no-session-persistence',
-      '--json-schema', JSON.stringify(DECISION_SCHEMA),
+      '--json-schema', JSON.stringify(schema),
       ...(model ? ['--model', model] : []),
     ];
 

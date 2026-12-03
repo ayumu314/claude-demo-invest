@@ -18,6 +18,12 @@ const responses = {
   },
   '/api/intraday': { nikkei: { bars: [] } },
   '/api/nikkei-history': [],
+  '/api/news': {
+    news: { created_at: '2026-12-04T00:00:00Z', headline: '今週は雇用統計に注目', events: [
+      { date: '2026-12-05', time: '22:30', kind: '予定', category: '経済指標', title: '米・雇用統計', impact: '円安に', affects: ['ドル円'], direction: '結果しだい', importance: 3, url: 'https://example.com' },
+    ] },
+    job: { running: false },
+  },
 };
 
 for (const [name, charts] of [
@@ -45,5 +51,6 @@ for (const [name, charts] of [
     assert.match(element('#fcLatest').innerHTML, /予測の根拠を表示/);
     assert.equal(element('#runBtn').disabled, false);
     assert.equal(element('#chartWarn').hidden, false);
+    assert.match(element('#nwHomeRows').innerHTML, /米・雇用統計/);
   });
 }
