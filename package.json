@@ -1,6 +1,6 @@
 {
   "name": "claude-demo-invest",
-  "version": "1.0.0",
+  "version": "1.7.0",
   "description": "Claude が架空の10万円で日本株に投資するデモ投資アプリ",
   "type": "module",
   "main": "server/index.js",
