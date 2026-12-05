@@ -95,6 +95,12 @@ db.exec(`
     events_json TEXT NOT NULL          -- [{date, time, kind, category, title, what, impact, affects, direction, importance, url}]
   );
 
+  -- 見終わったニュース（「済み」印）。key は 'u:出典URL' と 't:日付|見出し' の2通りで保存する
+  CREATE TABLE IF NOT EXISTS news_seen (
+    key     TEXT PRIMARY KEY,
+    seen_at TEXT NOT NULL              -- ISO
+  );
+
   -- 用語集（毎日の解説が貯まっていく）
   CREATE TABLE IF NOT EXISTS glossary (
     term        TEXT PRIMARY KEY,

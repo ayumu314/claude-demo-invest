@@ -11,7 +11,7 @@ import { buildUsLink } from './linkdata.js';
 import { jst } from './time.js';
 import { settlePending, getPendingOrders } from './orders.js';
 import { killRunningClaude } from './claude.js';
-import { newsJob, latestNews, startNewsRefresh } from './news.js';
+import { newsJob, latestNews, startNewsRefresh, markSeen } from './news.js';
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -54,7 +54,7 @@ async function cached(key, ttlMs, fn) {
 
 let lastQuotes = {}; // 最後に取得できた価格（通信エラー時の予備）
 
-const parseReport =(r) => r && {
+const parseReport = (r) => r && {
   ...r,
   news: JSON.parse(r.news_json || '[]'),
   lessons: JSON.parse(r.lessons_json || '[]'),
@@ -215,6 +215,16 @@ app.post('/api/news/refresh', (req, res) => {
 });
 
 app.get('/api/news/job', (req, res) => res.json(newsJob));
+
+// 見終わったニュースに「済み」を付ける／外す
+app.post('/api/news/seen', (req, res) => {
+  const { url, date, title, seen } = req.body ?? {};
+  const str = (v) => (typeof v === 'string' ? v.slice(0, 2000) : ''); // 文字列以外や長すぎる値は使わない
+  if (!markSeen({ url: str(url), date: str(date), title: str(title) }, seen !== false)) {
+    return res.status(400).json({ ok: false, reason: 'どのニュースか分かりませんでした' });
+  }
+  res.json({ ok: true });
+});
 
 app.use((err, req, res, _next) => {
   console.error(err);

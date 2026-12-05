@@ -1,7 +1,7 @@
 // 「今週の出来事」：日経平均や米国株を動かしそうな前後1週間の予定とニュースを Claude に調べてもらう
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { db } from './db.js';
+import { db, transaction } from './db.js';
 import { askClaude, buildPrompt, NEWS_SCHEMA, NEWS_CATEGORIES } from './claude.js';
 import { addDays } from './calendar.js';
 import { jst } from './time.js';
@@ -53,10 +53,41 @@ export function sortEvents(events) {
   return [...events].sort((a, b) => `${a.date} ${a.time || '99:99'}`.localeCompare(`${b.date} ${b.time || '99:99'}`));
 }
 
+/**
+ * 同じニュースかを見分けるキー。更新のたびに Claude が書き直すので、
+ * 出典 URL か「日付＋見出し」のどちらかが同じなら同じニュースとみなす。
+ */
+export function newsKeys(e) {
+  const keys = [];
+  if (e?.url) keys.push(`u:${e.url}`);
+  if (e?.date && e?.title?.trim()) keys.push(`t:${e.date}|${e.title.trim()}`);
+  return keys;
+}
+
+/** 「済み」を付ける（seen=false なら外す） */
+export function markSeen(e, seen = true) {
+  const keys = newsKeys(e);
+  if (!keys.length) return false;
+  const now = new Date().toISOString();
+  const put = db.prepare('INSERT OR REPLACE INTO news_seen (key, seen_at) VALUES (?, ?)');
+  const del = db.prepare('DELETE FROM news_seen WHERE key = ?');
+  transaction(() => { for (const k of keys) seen ? put.run(k, now) : del.run(k); });
+  return true;
+}
+
 export function latestNews() {
-  const r = db.prepare('SELECT * FROM news_briefs ORDER BY id DESC LIMIT 1').get();
+  const [r, prev] = db.prepare('SELECT * FROM news_briefs ORDER BY id DESC LIMIT 2').all();
   if (!r) return null;
-  return { id: r.id, created_at: r.created_at, headline: r.headline, events: JSON.parse(r.events_json) };
+  const seenKeys = new Set(db.prepare('SELECT key FROM news_seen').all().map((x) => x.key));
+  // 1つ前の更新にあったニュース（初めての更新なら全部「新しい」とはしない）
+  const prevKeys = prev ? new Set(JSON.parse(prev.events_json).flatMap(newsKeys)) : null;
+  const events = JSON.parse(r.events_json).map((e) => {
+    const keys = newsKeys(e);
+    const seen = keys.some((k) => seenKeys.has(k));
+    const isNew = !seen && !!prevKeys && !keys.some((k) => prevKeys.has(k));
+    return { ...e, seen, isNew };
+  });
+  return { id: r.id, created_at: r.created_at, headline: r.headline, events };
 }
 
 /** Claude に今週の出来事を調べてもらって保存する */

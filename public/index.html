@@ -269,6 +269,12 @@
         </div>
         <p class="nw-headline" id="nwHeadline"></p>
         <p class="note" id="nwUpdated"></p>
+        <p class="nw-count" id="nwCount" hidden></p>
+        <div class="nw-filter" id="nwFilter" role="group" aria-label="表示するニュース" hidden>
+          <button type="button" data-f="all" aria-pressed="true">すべて</button>
+          <button type="button" data-f="unseen" aria-pressed="false">まだ見ていない</button>
+          <button type="button" data-f="new" aria-pressed="false">NEWだけ</button>
+        </div>
         <div class="nw-progress" id="nwProgress" role="status" hidden>
           <div class="spinner" aria-hidden="true"></div>
           <div><strong id="nwStage">準備中…</strong><ul id="nwLog"></ul></div>

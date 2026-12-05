@@ -627,7 +627,27 @@ tr.pending { background: var(--warn); }
 .nw-impact b { display: block; font-size: .74rem; color: var(--claude); letter-spacing: .04em; }
 .nw-foot { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; font-size: .8rem; }
 .nw-aff { background: var(--soft); border-radius: 8px; padding: 1px 9px; }
+/* 済み（見終わった）・NEW（今回の更新で増えた） */
+.nw-count { margin: 0 0 12px; font-size: .9rem; }
+.nw-mark { display: inline-block; font-size: .7rem; font-weight: 800; border-radius: 6px; padding: 1px 7px; margin-right: 6px; vertical-align: 1px; letter-spacing: .03em; }
+.nw-mark.new { background: var(--claude); color: #fff; }
+.nw-mark.seen { background: var(--soft); color: var(--ink-2); }
+.nw-item.seen > :not(.nw-foot), .nw-rows li.seen > * { opacity: .5; }
+.nw-item.seen .nw-foot > :not(.nw-seen-btn) { opacity: .5; }
+.nw-seen-btn {
+  margin-left: auto; border: 1.5px solid var(--claude); background: none; color: var(--claude);
+  border-radius: 999px; padding: 4px 14px; font: 700 .8rem var(--sans); cursor: pointer;
+}
+.nw-filter { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+.nw-filter[hidden] { display: none; }
+.nw-filter button {
+  border: 1.5px solid var(--rule); background: none; color: var(--ink-2);
+  border-radius: 999px; padding: 5px 14px; font: 700 .82rem var(--sans); cursor: pointer;
+}
+.nw-filter button[aria-pressed="true"] { background: var(--claude); border-color: var(--claude); color: #fff; }
+.nw-seen-btn[aria-pressed="true"] { border-color: var(--rule); color: var(--ink-2); }
 .nw-foot a { margin-left: auto; font-weight: 700; }
+.nw-foot a + .nw-seen-btn { margin-left: 4px; } /* 出典があれば、その右に並べる */
 @media (max-width: 720px) {
   .nw-rows li { grid-template-columns: 5.4em minmax(0, 1fr); }
   .nw-rows .nw-kind { display: none; }

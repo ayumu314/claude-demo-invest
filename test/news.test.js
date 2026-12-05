@@ -7,7 +7,7 @@ import path from 'node:path';
 // news.js は db.js を読み込むので、本物の DB を触らないよう一時フォルダを使う
 const dir = mkdtempSync(path.join(tmpdir(), 'demo-invest-news-'));
 process.env.DATA_DIR = dir;
-const { cleanEvents, newsForClaude, newsForRun, latestNews } = await import('../server/news.js');
+const { cleanEvents, newsForClaude, newsForRun, latestNews, markSeen } = await import('../server/news.js');
 const { db } = await import('../server/db.js');
 test.after(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -79,4 +79,29 @@ test('毎日の判断：3時間以内に更新したニュースがあれば、C
   assert.equal(news.events[0].title, '米・雇用統計');
   assert.deepEqual(logs, ['📰 今週の出来事は最近更新したものを使います']);
   assert.equal(latestNews().id, news.id);
+});
+
+test('済み・NEW：URL か日付＋見出しが同じなら同じニュースとみなし、前回なかったものだけ NEW にする', () => {
+  const save = (events) => db.prepare('INSERT INTO news_briefs (created_at, headline, events_json) VALUES (?, ?, ?)')
+    .run(new Date().toISOString(), 'h', JSON.stringify(cleanEvents(events, today)));
+  save([
+    { ...base, date: '2026-12-05', title: 'A', url: 'https://example.com/a' },
+    { ...base, date: '2026-12-06', title: 'B', url: 'https://example.com/b' },
+  ]);
+  markSeen({ url: 'https://example.com/a', date: '2026-12-05', title: 'A' });
+  save([
+    { ...base, date: '2026-12-05', title: 'A（見出しを書き直し）', url: 'https://example.com/a' }, // URL が同じ
+    { ...base, date: '2026-12-06', title: 'B', url: 'https://example.com/b2' },                 // 日付＋見出しが同じ
+    { ...base, date: '2026-12-07', title: 'C', url: 'https://example.com/c' },                  // 新しい
+  ]);
+  const by = Object.fromEntries(latestNews().events.map((e) => [e.title[0], e]));
+  assert.deepEqual([by.A.seen, by.A.isNew], [true, false]);
+  assert.deepEqual([by.B.seen, by.B.isNew], [false, false]);
+  assert.deepEqual([by.C.seen, by.C.isNew], [false, true]);
+
+  markSeen(by.C);
+  assert.deepEqual([latestNews().events[2].seen, latestNews().events[2].isNew], [true, false]);
+  markSeen(by.C, false);
+  assert.equal(latestNews().events[2].seen, false);
+  assert.equal(markSeen({}), false);
 });

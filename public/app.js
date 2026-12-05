@@ -965,21 +965,40 @@ function renderHomeNews(news) {
   $('#nwHomeHeadline').textContent = news.headline || '';
   $('#nwHomeRows').innerHTML = top.map((e) => {
     const [cls, ar] = NW_DIR[e.direction] ?? NW_DIR.結果しだい;
-    return `<li class="${e.kind === '起きた' ? 'past' : ''}">
+    return `<li class="${e.kind === '起きた' ? 'past' : ''} ${e.seen ? 'seen' : ''}">
       <span class="nw-day num">${nwDay(e.date)}${e.time ? ` <small>${esc(e.time)}</small>` : ''}</span>
       <span class="nw-kind">${esc(e.kind)}</span>
-      <span class="nw-title">${esc(e.title)}</span>
+      <span class="nw-title">${nwMark(e)}${esc(e.title)}</span>
       <span class="nw-dir ${cls}" title="日経平均への影響">${ar} ${esc(e.direction)}</span>
     </li>`;
   }).join('');
-  $('#nwHomeNote').textContent = `${nwUpdated(news.created_at)}　・全${news.events.length}件`;
+  const unseen = news.events.filter((e) => !e.seen).length;
+  $('#nwHomeNote').textContent = `${nwUpdated(news.created_at)}　・全${news.events.length}件（まだ見ていない${unseen}件）`;
 }
 
-function nwItem(e) {
+/** 見出しの前に付ける印：まだ見ていない新着は NEW、見終わったものは 済み */
+const nwMark = (e) => (e.seen ? '<span class="nw-mark seen">済み</span>' : e.isNew ? '<span class="nw-mark new">NEW</span>' : '');
+
+let nwData = null; // いま表示しているニュース（「見た」ボタンで書き換える）
+// 表示の切りかえ（すべて／まだ見ていない／NEWだけ）。選んだものはブラウザに覚えておく
+const NW_FILTERS = {
+  all: { label: '', test: () => true },
+  unseen: { label: 'まだ見ていない', test: (e) => !e.seen },
+  new: { label: 'NEWの', test: (e) => e.isNew },
+};
+// ブラウザの保存領域が使えない環境（プライベートモードなど）でも止まらないようにする
+const store = {
+  get(k) { try { return globalThis.localStorage?.getItem(k) ?? null; } catch { return null; } },
+  set(k, v) { try { globalThis.localStorage?.setItem(k, v); } catch { /* 覚えられなくても表示はできる */ } },
+};
+let nwFilter = Object.hasOwn(NW_FILTERS, store.get('nwFilter') ?? '') ? store.get('nwFilter') : 'all';
+
+function nwItem(e, i) {
   const [cls, ar] = NW_DIR[e.direction] ?? NW_DIR.結果しだい;
   const url = safeUrl(e.url);
-  return `<article class="nw-item ${e.kind === '起きた' ? 'past' : ''}">
+  return `<article class="nw-item ${e.kind === '起きた' ? 'past' : ''} ${e.seen ? 'seen' : ''}">
     <div class="nw-meta">
+      ${nwMark(e)}
       <span class="nw-day num">${nwDay(e.date)}${e.time ? ` ${esc(e.time)}` : ''}</span>
       <span class="badge">${esc(e.category)}</span>
       <span class="nw-stars" aria-label="重要度${e.importance}">${nwStars(e.importance)}</span>
@@ -991,23 +1010,67 @@ function nwItem(e) {
       <span class="nw-dir ${cls}">日経平均 ${ar} ${esc(e.direction)}</span>
       ${(e.affects ?? []).map((a) => `<span class="nw-aff">${esc(a)}</span>`).join('')}
       ${url ? `<a href="${url}" target="_blank" rel="noopener">出典</a>` : ''}
+      <button type="button" class="nw-seen-btn" data-i="${i}" aria-pressed="${e.seen}">${e.seen ? '✓ 済み（戻す）' : '見た ✓'}</button>
     </div>
   </article>`;
 }
 
 function renderNews(d) {
   const news = d?.news;
+  nwData = d;
   $('#nwHeadline').textContent = news?.headline ?? '';
   $('#nwUpdated').textContent = news ? nwUpdated(news.created_at) : '';
   const events = news?.events ?? [];
-  const upcoming = events.filter((e) => e.kind === '予定');
-  const past = events.filter((e) => e.kind !== '予定').reverse(); // 新しい順
+  const unseen = events.filter((e) => !e.seen).length;
+  const fresh = events.filter((e) => e.isNew).length;
+  $('#nwCount').hidden = !events.length;
+  $('#nwCount').innerHTML = `まだ見ていない <b>${unseen}件</b> / 全${events.length}件${fresh ? `（うち今回の更新で増えた NEW ${fresh}件）` : ''}`;
+  $('#nwFilter').hidden = !events.length;
+  for (const b of $('#nwFilter').querySelectorAll('button')) b.setAttribute('aria-pressed', b.dataset.f === nwFilter);
+  // 番号は events の中の位置（「見た」ボタンでどのニュースかを知るため）
+  const items = events.map((e, i) => [e, i]).filter(([e]) => NW_FILTERS[nwFilter].test(e));
+  const upcoming = items.filter(([e]) => e.kind === '予定');
+  const past = items.filter(([e]) => e.kind !== '予定').reverse(); // 新しい順
   const empty = (msg) => `<p class="empty">${msg}</p>`;
-  const none = news ? null : '「ニュースを更新」を押すと、今週の予定と出来事を Claude が調べます（2〜3分）';
-  $('#nwUpcoming').innerHTML = upcoming.length ? upcoming.map(nwItem).join('') : empty(none ?? '予定は見つかりませんでした');
-  $('#nwPast').innerHTML = past.length ? past.map(nwItem).join('') : empty(none ?? '大きな出来事は見つかりませんでした');
+  const none = !news ? '「ニュースを更新」を押すと、今週の予定と出来事を Claude が調べます（2〜3分）'
+    : nwFilter !== 'all' ? `${NW_FILTERS[nwFilter].label}ニュースはありません` : null;
+  $('#nwUpcoming').innerHTML = upcoming.length ? upcoming.map(([e, i]) => nwItem(e, i)).join('') : empty(none ?? '予定は見つかりませんでした');
+  $('#nwPast').innerHTML = past.length ? past.map(([e, i]) => nwItem(e, i)).join('') : empty(none ?? '大きな出来事は見つかりませんでした');
   renderNewsJob(d?.job, d?.runBusy);
 }
+
+$('#nwFilter').addEventListener('click', (ev) => {
+  const f = ev.target.closest('button')?.dataset.f;
+  if (!Object.hasOwn(NW_FILTERS, f ?? '')) return;
+  nwFilter = f;
+  store.set('nwFilter', f);
+  if (nwData) renderNews(nwData);
+});
+
+// 「見た ✓」：済みを付ける／外す（先に画面を変えて、保存に失敗したら元に戻す）
+$('#tab-news').addEventListener('click', async (ev) => {
+  const btn = ev.target.closest('.nw-seen-btn');
+  const e = btn && nwData?.news?.events?.[+btn.dataset.i];
+  if (!e) return;
+  const before = { seen: e.seen, isNew: e.isNew };
+  const seen = !e.seen;
+  Object.assign(e, { seen, isNew: false });
+  renderNews(nwData);
+  try {
+    const r = await api('/api/news/seen', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: e.url, date: e.date, title: e.title, seen }),
+    });
+    if (!r.ok) throw new Error(r.reason);
+  } catch (err) {
+    console.error(err);
+    alert('保存できませんでした。もう一度押してください');
+    Object.assign(e, before);
+    renderNews(nwData);
+  }
+  loadHomeNews().catch(console.error);
+});
 
 function renderNewsJob(j, runBusy) {
   const running = j?.running;
