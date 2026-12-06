@@ -277,6 +277,7 @@ node server/market.js    # 市場データが取れるか確認
 PORT=4000 npm start      # ポートを変える
 DATA_DIR=./tmp npm start # 別のDBで試す（本番データを汚さない）
 CLAUDE_MODEL=sonnet npm start  # 使うモデルを指定
+CLAUDE_EFFORT=xhigh npm start  # 考える深さを指定（既定は high）
 ```
 
 </details>

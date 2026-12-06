@@ -139,8 +139,8 @@ const TRANSIENT = /ECONNRESET|ETIMEDOUT|ECONNREFUSED|EAI_AGAIN|socket hang up|Co
 const MAX_ATTEMPTS = 3;
 
 export async function askClaude(prompt, onProgress = () => {}, { schema = DECISION_SCHEMA } = {}) {
-  // CLAUDE_MODEL 環境変数でモデルを指定できる（未指定なら Claude Code の既定モデル）
-  let model = process.env.CLAUDE_MODEL || null;
+  // CLAUDE_MODEL 環境変数でモデルを指定できる（未指定なら契約内で最強の Opus）
+  let model = process.env.CLAUDE_MODEL || 'opus';
   let switchedModel = false;
 
   for (let attempt = 1; ; attempt++) {
@@ -178,6 +178,8 @@ function runClaudeOnce(prompt, onProgress, model, schema) {
       '--no-session-persistence',
       '--json-schema', JSON.stringify(schema),
       ...(model ? ['--model', model] : []),
+      // CLAUDE_EFFORT 環境変数で考える深さを指定できる（未指定なら high）
+      '--effort', process.env.CLAUDE_EFFORT || 'high',
     ];
 
     let child;
